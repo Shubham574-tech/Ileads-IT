@@ -34,7 +34,13 @@ interface OverviewViewProps {
   onOpenProjectDetail: (project: ItProject) => void;
   onReassignTask: (task: DailyTask) => void;
   canReassign: boolean;
-  canSeeAdminConsoles?: boolean;
+  canSeeTasks?: boolean;
+  canSeeProjects?: boolean;
+  canSeeTeamSites?: boolean;
+  canSeeAudit?: boolean;
+  canSeeSetup?: boolean;
+  canSeeUsers?: boolean;
+  canSeeEmail?: boolean;
 }
 
 export function OverviewView({
@@ -49,7 +55,13 @@ export function OverviewView({
   onOpenProjectDetail,
   onReassignTask,
   canReassign,
-  canSeeAdminConsoles = false,
+  canSeeTasks = true,
+  canSeeProjects = true,
+  canSeeTeamSites = true,
+  canSeeAudit = true,
+  canSeeSetup = false,
+  canSeeUsers = false,
+  canSeeEmail = false,
 }: OverviewViewProps) {
   const today = todayLocalDate();
   const activeMembers = team.filter((m) => m.active);
@@ -238,45 +250,53 @@ export function OverviewView({
       </div>
 
       {/* Quick GUI Administration Bar */}
-      {canSeeAdminConsoles && (
+      {(canSeeSetup || canSeeTeamSites || canSeeUsers || canSeeEmail) && (
         <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
             <SlidersHorizontal className="w-4 h-4 text-blue-600 shrink-0" />
             <span>GUI Setup & Controls:</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onNavigate('setup')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 rounded-lg whitespace-nowrap"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Master Setup & Options</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('team')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              <span>Sites, Processes & Roster</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('users')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Users (Add / Remove)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('email')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
-            >
-              <Mail className="w-3.5 h-3.5" />
-              <span>Email & Auto-Digest</span>
-            </button>
+            {canSeeSetup && (
+              <button
+                type="button"
+                onClick={() => onNavigate('setup')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 rounded-lg whitespace-nowrap"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Master Setup & Options</span>
+              </button>
+            )}
+            {canSeeTeamSites && (
+              <button
+                type="button"
+                onClick={() => onNavigate('team')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>Sites, Processes & Roster</span>
+              </button>
+            )}
+            {canSeeUsers && (
+              <button
+                type="button"
+                onClick={() => onNavigate('users')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Users & Permissions</span>
+              </button>
+            )}
+            {canSeeEmail && (
+              <button
+                type="button"
+                onClick={() => onNavigate('email')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>Email & Auto-Digest</span>
+              </button>
+            )}
           </div>
         </section>
       )}
@@ -297,13 +317,15 @@ export function OverviewView({
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('audit')}
-              className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0"
-            >
-              View Accountability Trail →
-            </button>
+            {canSeeAudit && (
+              <button
+                type="button"
+                onClick={() => onNavigate('audit')}
+                className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0"
+              >
+                View Accountability Trail →
+              </button>
+            )}
           </div>
 
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -405,25 +427,26 @@ export function OverviewView({
       )}
 
       {/* Site-by-Site Operations Matrix */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
-          <div>
-            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-              BPO Delivery Sites, Buildings & Processes Matrix
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Building/tower footprint, active client processes, IT staff availability, and today&apos;s output
-            </p>
+      {canSeeTeamSites && (
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
+            <div>
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                BPO Delivery Sites, Buildings & Processes Matrix
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Building/tower footprint, active client processes, IT staff availability, and today&apos;s output
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('team')}
+              className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+            >
+              <span>Manage Sites & Processes</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('team')}
-            className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-          >
-            <span>Manage Sites & Processes</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -501,16 +524,23 @@ export function OverviewView({
                 );
               })}
             </tbody>
-          </table>
-        </div>
-      </section>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* Two-Column Split: Escalations/Today Updates + Active Projects Summary */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        <section className="xl:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
-            <div>
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+      {(canSeeTasks || canSeeProjects) && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          {canSeeTasks && (
+            <section
+              className={`${
+                canSeeProjects ? 'xl:col-span-7' : 'xl:col-span-12'
+              } bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden`}
+            >
+              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                 Today&apos;s Shift Updates & Escalations
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -607,14 +637,20 @@ export function OverviewView({
                     </button>
                   );
                 })}
-            </div>
+              </div>
+            )}
+          </section>
           )}
-        </section>
 
-        <section className="xl:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
-            <div>
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+          {canSeeProjects && (
+            <section
+              className={`${
+                canSeeTasks ? 'xl:col-span-5' : 'xl:col-span-12'
+              } bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden`}
+            >
+              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                 IT Projects & Client Ramps
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -685,9 +721,11 @@ export function OverviewView({
                 </button>
               );
             })}
-          </div>
-        </section>
-      </div>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
     </div>
   );
 }

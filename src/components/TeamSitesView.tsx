@@ -33,6 +33,17 @@ interface TeamSitesViewProps {
   canManageStructure: boolean;
   canManageProcesses: boolean;
   canManageRoster: boolean;
+  canReadSites?: boolean;
+  canWriteSites?: boolean;
+  canManageSites?: boolean;
+  canReadProcesses?: boolean;
+  canWriteProcesses?: boolean;
+  canManageProcessesDelete?: boolean;
+  canReadRoster?: boolean;
+  canWriteRoster?: boolean;
+  canManageRosterDelete?: boolean;
+  canWriteTasks?: boolean;
+  canReassignTasks?: boolean;
   onCreateSite: (payload: Omit<Site, 'id' | 'processes'>) => Promise<void>;
   onUpdateSite: (id: string, payload: Partial<Site>) => Promise<void>;
   onDeleteSite: (id: string) => Promise<void>;
@@ -69,6 +80,17 @@ export function TeamSitesView({
   canManageStructure,
   canManageProcesses,
   canManageRoster,
+  canReadSites = true,
+  canWriteSites = canManageStructure,
+  canManageSites = canManageAdmin,
+  canReadProcesses = true,
+  canWriteProcesses = canManageProcesses,
+  canManageProcessesDelete = canManageStructure,
+  canReadRoster = true,
+  canWriteRoster = canManageRoster,
+  canManageRosterDelete = canManageStructure,
+  canWriteTasks = true,
+  canReassignTasks = canManageRoster,
   onCreateSite,
   onUpdateSite,
   onDeleteSite,
@@ -198,6 +220,7 @@ export function TeamSitesView({
       </div>
 
       {/* BPO Sites, Buildings & Processes Section */}
+      {(canReadSites || canReadProcesses) && (
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -209,7 +232,7 @@ export function TeamSitesView({
               buildings, Gurugram multi-process floors)
             </p>
           </div>
-          {canManageAdmin && (
+          {canManageSites && (
             <button
               type="button"
               onClick={() => {
@@ -266,7 +289,7 @@ export function TeamSitesView({
                           className="inline-flex items-center gap-1.5 px-2 py-0.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
                         >
                           <span>{bldg}</span>
-                          {canManageStructure && site.buildings.length > 1 && (
+                          {canManageSites && site.buildings.length > 1 && (
                             <button
                               type="button"
                               onClick={() => onRemoveBuilding(site.id, bldg)}
@@ -279,7 +302,7 @@ export function TeamSitesView({
                           )}
                         </span>
                       ))}
-                      {canManageProcesses && (
+                      {canWriteSites && (
                         <span className="inline-flex items-center gap-1">
                           <input
                             type="text"
@@ -319,7 +342,7 @@ export function TeamSitesView({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    {canManageProcesses && (
+                    {canWriteProcesses && (
                       <button
                         type="button"
                         onClick={() => setProcessModalTarget({ site, process: null })}
@@ -329,35 +352,36 @@ export function TeamSitesView({
                         <span>Add Process</span>
                       </button>
                     )}
-                    {canManageAdmin && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingSite(site);
-                            setShowSiteModal(true);
-                          }}
-                          className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-md"
-                          aria-label={`Edit ${site.name}`}
-                          title="Edit site & buildings"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteSite(site.id)}
-                          className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-md"
-                          aria-label={`Delete ${site.name}`}
-                          title="Remove site"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </>
+                    {canWriteSites && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSite(site);
+                          setShowSiteModal(true);
+                        }}
+                        className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-md"
+                        aria-label={`Edit ${site.name}`}
+                        title="Edit site & buildings"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {canManageSites && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteSite(site.id)}
+                        className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-md"
+                        aria-label={`Delete ${site.name}`}
+                        title="Remove site"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     )}
                   </div>
                 </div>
 
                 {/* Site Processes Table */}
+                {canReadProcesses && (
                 <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
                   <div className="flex items-center justify-between mb-2">
                     <div className="text-xs font-medium text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
@@ -381,7 +405,7 @@ export function TeamSitesView({
                             <th className="py-1.5 px-3 font-medium">Shift Window</th>
                             <th className="py-1.5 px-3 font-medium">Tier</th>
                             <th className="py-1.5 px-3 font-medium">IT Lead</th>
-                            {(canManageProcesses || canManageAdmin) && (
+                            {(canWriteProcesses || canManageProcessesDelete) && (
                               <th className="py-1.5 pl-3 font-medium text-right">Actions</th>
                             )}
                           </tr>
@@ -423,10 +447,10 @@ export function TeamSitesView({
                                 <td className="py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
                                   {procLead ? procLead.name : 'Unassigned'}
                                 </td>
-                                {(canManageProcesses || canManageStructure) && (
+                                {(canWriteProcesses || canManageProcessesDelete) && (
                                   <td className="py-2 pl-3 text-right whitespace-nowrap">
                                     <div className="inline-flex items-center gap-1.5">
-                                      {canManageProcesses && (
+                                      {canWriteProcesses && (
                                         <button
                                           type="button"
                                           onClick={() =>
@@ -438,7 +462,7 @@ export function TeamSitesView({
                                           <Edit2 className="w-3.5 h-3.5" />
                                         </button>
                                       )}
-                                      {canManageStructure && (
+                                      {canManageProcessesDelete && (
                                         <button
                                           type="button"
                                           onClick={() => onDeleteProcess(site.id, proc.id)}
@@ -459,13 +483,16 @@ export function TeamSitesView({
                     </div>
                   )}
                 </div>
+                )}
               </div>
             );
           })}
         </div>
       </section>
+      )}
 
       {/* Team Roster, Leave Guard & Standup Compliance Grid */}
+      {canReadRoster && (
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -535,7 +562,7 @@ export function TeamSitesView({
               ))}
             </div>
 
-            {canManageRoster && (
+            {canWriteRoster && (
               <button
                 type="button"
                 onClick={() => {
@@ -619,7 +646,7 @@ export function TeamSitesView({
                           <div className="text-xs text-slate-500 dark:text-slate-400">
                             {backup ? `Backup: ${backup.name}` : m.leaveReason || 'No backup set'}
                           </div>
-                          {openTasks.length > 0 && (
+                          {openTasks.length > 0 && canReassignTasks && (
                             <button
                               type="button"
                               onClick={() => onReassignTask(openTasks[0])}
@@ -663,7 +690,7 @@ export function TeamSitesView({
                           >
                             Assign Blocked
                           </span>
-                        ) : (
+                        ) : canWriteTasks ? (
                           <button
                             type="button"
                             onClick={() => onLogTaskForMember(m)}
@@ -671,8 +698,8 @@ export function TeamSitesView({
                           >
                             Log Task
                           </button>
-                        )}
-                        {canManageRoster && (
+                        ) : null}
+                        {canWriteRoster && (
                           <>
                             <button
                               type="button"
@@ -694,7 +721,7 @@ export function TeamSitesView({
                             </button>
                           </>
                         )}
-                        {canManageStructure && m.role !== 'Senior Manager IT' && (
+                        {canManageRosterDelete && m.role !== 'Senior Manager IT' && (
                           <button
                             type="button"
                             onClick={() => onDeleteMember(m.id)}
@@ -713,6 +740,7 @@ export function TeamSitesView({
           </table>
         </div>
       </section>
+      )}
 
       {/* Site Add/Edit Modal */}
       {showSiteModal && (

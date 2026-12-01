@@ -35,6 +35,8 @@ interface ProjectsViewProps {
   onInspectProject: (proj: ItProject | null) => void;
   canManageAdmin: boolean;
   canEditProjects?: boolean;
+  canDeleteProjects?: boolean;
+  canExportReports?: boolean;
 }
 
 const HEALTH_FILTERS: ('ALL' | ProjectHealth)[] = [
@@ -63,6 +65,8 @@ export function ProjectsView({
   onInspectProject,
   canManageAdmin,
   canEditProjects = true,
+  canDeleteProjects = canManageAdmin,
+  canExportReports = true,
 }: ProjectsViewProps) {
   const [healthFilter, setHealthFilter] = useState<'ALL' | ProjectHealth>('ALL');
   const [msTitle, setMsTitle] = useState('');
@@ -156,14 +160,16 @@ export function ProjectsView({
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => downloadAuthenticatedFile('/api/export/projects.csv', 'bpo-it-projects.csv')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
-          </button>
+          {canExportReports && (
+            <button
+              type="button"
+              onClick={() => downloadAuthenticatedFile('/api/export/projects.csv', 'bpo-it-projects.csv')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </button>
+          )}
           {canEditProjects && (
             <button
               type="button"
@@ -183,14 +189,16 @@ export function ProjectsView({
           <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
             No IT projects match the current filter.
           </p>
-          <button
-            type="button"
-            onClick={onOpenNewProject}
-            className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Create IT Project</span>
-          </button>
+          {canEditProjects && (
+            <button
+              type="button"
+              onClick={onOpenNewProject}
+              className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Create IT Project</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -347,10 +355,11 @@ export function ProjectsView({
                       >
                         <button
                           type="button"
+                          disabled={!canEditProjects}
                           onClick={() =>
                             onToggleMilestone(inspectedProject.id, ms.id, !ms.completed)
                           }
-                          className="flex-1 text-left flex items-center gap-2.5 min-w-0"
+                          className="flex-1 text-left flex items-center gap-2.5 min-w-0 disabled:cursor-default"
                         >
                           {ms.completed ? (
                             <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -371,7 +380,7 @@ export function ProjectsView({
                           <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums whitespace-nowrap">
                             {msOwner?.name.split(' ')[0] || ''} · {ms.dueDate}
                           </span>
-                          {canEditProjects && (
+                          {canDeleteProjects && (
                             <button
                               type="button"
                               onClick={() => onDeleteMilestone(inspectedProject.id, ms.id)}
@@ -390,39 +399,41 @@ export function ProjectsView({
               </div>
 
               {/* Add Milestone inline */}
-              <form onSubmit={handleAddMilestone} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                <input
-                  type="text"
-                  value={msTitle}
-                  onChange={(e) => setMsTitle(e.target.value)}
-                  placeholder="Add new milestone..."
-                  className="sm:col-span-5 px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-                />
-                <select
-                  value={msOwnerId}
-                  onChange={(e) => setMsOwnerId(e.target.value)}
-                  className="sm:col-span-3 px-2 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-                >
-                  {activeTeam.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({m.role})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="date"
-                  value={msDueDate}
-                  onChange={(e) => setMsDueDate(e.target.value)}
-                  className="sm:col-span-2 px-2 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-                />
-                <button
-                  type="submit"
-                  disabled={busy || !msTitle.trim()}
-                  className="sm:col-span-2 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap"
-                >
-                  Add
-                </button>
-              </form>
+              {canEditProjects && (
+                <form onSubmit={handleAddMilestone} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <input
+                    type="text"
+                    value={msTitle}
+                    onChange={(e) => setMsTitle(e.target.value)}
+                    placeholder="Add new milestone..."
+                    className="sm:col-span-5 px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  />
+                  <select
+                    value={msOwnerId}
+                    onChange={(e) => setMsOwnerId(e.target.value)}
+                    className="sm:col-span-3 px-2 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  >
+                    {activeTeam.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.role})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="date"
+                    value={msDueDate}
+                    onChange={(e) => setMsDueDate(e.target.value)}
+                    className="sm:col-span-2 px-2 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || !msTitle.trim()}
+                    className="sm:col-span-2 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap"
+                  >
+                    Add
+                  </button>
+                </form>
+              )}
             </div>
 
             {/* Post Project Progress Update */}
@@ -431,39 +442,41 @@ export function ProjectsView({
                 Project Progress Timeline
               </h4>
 
-              <form onSubmit={handlePostUpdate} className="space-y-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 rounded-lg p-3.5">
-                <textarea
-                  rows={2}
-                  value={updateSummary}
-                  onChange={(e) => setUpdateSummary(e.target.value)}
-                  placeholder="Post today's project update, vendor escalation, or site rollout progress..."
-                  className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-                />
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-500 dark:text-slate-400">
-                      Set Project Health:
-                    </span>
-                    <select
-                      value={updateHealth}
-                      onChange={(e) => setUpdateHealth(e.target.value as ProjectHealth)}
-                      className="px-2.5 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+              {canEditProjects && (
+                <form onSubmit={handlePostUpdate} className="space-y-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 rounded-lg p-3.5">
+                  <textarea
+                    rows={2}
+                    value={updateSummary}
+                    onChange={(e) => setUpdateSummary(e.target.value)}
+                    placeholder="Post today's project update, vendor escalation, or site rollout progress..."
+                    className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                        Set Project Health:
+                      </span>
+                      <select
+                        value={updateHealth}
+                        onChange={(e) => setUpdateHealth(e.target.value as ProjectHealth)}
+                        className="px-2.5 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                      >
+                        <option value="On Track">On Track</option>
+                        <option value="At Risk">At Risk</option>
+                        <option value="Blocked">Blocked</option>
+                        <option value="Completed">Completed</option>
+                      </select>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={busy || !updateSummary.trim()}
+                      className="px-3.5 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg"
                     >
-                      <option value="On Track">On Track</option>
-                      <option value="At Risk">At Risk</option>
-                      <option value="Blocked">Blocked</option>
-                      <option value="Completed">Completed</option>
-                    </select>
+                      Post Update
+                    </button>
                   </div>
-                  <button
-                    type="submit"
-                    disabled={busy || !updateSummary.trim()}
-                    className="px-3.5 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg"
-                  >
-                    Post Update
-                  </button>
-                </div>
-              </form>
+                </form>
+              )}
 
               <div className="divide-y divide-slate-200 dark:divide-slate-800">
                 {inspectedProject.updates.length === 0 ? (
@@ -508,7 +521,7 @@ export function ProjectsView({
                 <span />
               )}
 
-              {canManageAdmin && (
+              {canDeleteProjects && (
                 <button
                   type="button"
                   onClick={async () => {

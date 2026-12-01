@@ -16,6 +16,7 @@ import { todayLocalDate } from './components/StatusText.tsx';
 import { TaskModal } from './components/TaskModal.tsx';
 import { TeamSitesView } from './components/TeamSitesView.tsx';
 import { UserAccessConsoleView } from './components/UserAccessConsoleView.tsx';
+import { hasPermission } from './permissions.ts';
 import type {
   BootstrapPayload,
   DailyTask,
@@ -127,18 +128,67 @@ export default function App() {
   }, [darkMode]);
 
   const currentUser = data?.auth.currentUser || null;
+  const canReadTasks = hasPermission(currentUser, 'tasks', 'read');
+  const canWriteTasks = hasPermission(currentUser, 'tasks', 'write');
+  const canManageTasks = hasPermission(currentUser, 'tasks', 'manage');
+
+  const canReadProjects = hasPermission(currentUser, 'projects', 'read');
+  const canWriteProjects = hasPermission(currentUser, 'projects', 'write');
+  const canManageProjects = hasPermission(currentUser, 'projects', 'manage');
+
+  const canReadSites = hasPermission(currentUser, 'sites', 'read');
+  const canWriteSites = hasPermission(currentUser, 'sites', 'write');
+  const canManageSites = hasPermission(currentUser, 'sites', 'manage');
+
+  const canReadProcesses = hasPermission(currentUser, 'processes', 'read');
+  const canWriteProcesses = hasPermission(currentUser, 'processes', 'write');
+  const canManageProcessesPerm = hasPermission(currentUser, 'processes', 'manage');
+
+  const canReadRoster = hasPermission(currentUser, 'roster', 'read');
+  const canWriteRoster = hasPermission(currentUser, 'roster', 'write');
+  const canManageRosterPerm = hasPermission(currentUser, 'roster', 'manage');
+
+  const canReadUsers = hasPermission(currentUser, 'users', 'read');
+  const canReadEmail = hasPermission(currentUser, 'email', 'read');
+  const canReadSetup = hasPermission(currentUser, 'settings', 'read');
+  const canReadReports = hasPermission(currentUser, 'reports', 'read');
+  const canExportReports = hasPermission(currentUser, 'reports', 'write');
+
   const canManageAdmin = Boolean(
     currentUser && (currentUser.role === 'Senior Manager IT' || currentUser.role === 'DM')
   );
-  const canManageProcesses = Boolean(
-    currentUser &&
-      (currentUser.role === 'Senior Manager IT' ||
-        currentUser.role === 'DM' ||
-        currentUser.role === 'AM')
-  );
-  const canReassignAndManageRoster = Boolean(
-    currentUser && currentUser.role !== 'Engineer'
-  );
+  const canManageProcesses = canWriteProcesses;
+  const canReassignAndManageRoster = canWriteTasks;
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const tabAllowed: Record<NavTab, boolean> = {
+      overview: true,
+      daily: canReadTasks,
+      projects: canReadProjects,
+      team: canReadSites || canReadProcesses || canReadRoster,
+      audit: canReadReports,
+      setup: canReadSetup,
+      users: canReadUsers,
+      email: canReadEmail,
+      reports: canReadReports,
+    };
+    if (!tabAllowed[activeTab]) {
+      setActiveTab('overview');
+    }
+  }, [
+    currentUser,
+    activeTab,
+    canReadTasks,
+    canReadProjects,
+    canReadSites,
+    canReadProcesses,
+    canReadRoster,
+    canReadReports,
+    canReadSetup,
+    canReadUsers,
+    canReadEmail,
+  ]);
 
   const activeMemberId = useMemo(() => {
     if (!data || !currentUser) return '';
@@ -553,7 +603,7 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            {canManageAdmin && (
+            {canReadSetup && (
               <button
                 type="button"
                 onClick={() => setActiveTab('setup')}
@@ -567,18 +617,20 @@ export default function App() {
                 <span className="hidden sm:inline">Setup & Options</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                setEditingTask(null);
-                setTaskPrefill(null);
-                setShowTaskModal(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Log Daily Update</span>
-            </button>
+            {canWriteTasks && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingTask(null);
+                  setTaskPrefill(null);
+                  setShowTaskModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Log Daily Update</span>
+              </button>
+            )}
           </div>
         </header>
 
@@ -602,11 +654,17 @@ export default function App() {
               }}
               onReassignTask={(t) => setReassignTargetTask(t)}
               canReassign={canReassignAndManageRoster}
-              canSeeAdminConsoles={canManageAdmin}
+              canSeeTasks={canReadTasks}
+              canSeeProjects={canReadProjects}
+              canSeeTeamSites={canReadSites || canReadProcesses || canReadRoster}
+              canSeeAudit={canReadReports}
+              canSeeSetup={canReadSetup}
+              canSeeUsers={canReadUsers}
+              canSeeEmail={canReadEmail}
             />
           )}
 
-          {activeTab === 'daily' && (
+          {activeTab === 'daily' && canReadTasks && (
             <DailyTasksView
               sites={data.sites}
               team={data.team}
@@ -629,12 +687,15 @@ export default function App() {
               onDeleteTask={handleDeleteTask}
               inspectedTask={inspectedTask}
               onInspectTask={setInspectedTask}
-              canManageAdmin={canManageAdmin}
+              canManageAdmin={canManageTasks}
               canReassign={canReassignAndManageRoster}
+              canWriteTasks={canWriteTasks}
+              canManageTasks={canManageTasks}
+              canExportReports={canExportReports}
             />
           )}
 
-          {activeTab === 'projects' && (
+          {activeTab === 'projects' && canReadProjects && (
             <ProjectsView
               sites={data.sites}
               team={data.team}
@@ -657,21 +718,34 @@ export default function App() {
               onDeleteProject={handleDeleteProject}
               inspectedProject={inspectedProject}
               onInspectProject={setInspectedProject}
-              canManageAdmin={currentUser.role === 'Senior Manager IT'}
-              canEditProjects={currentUser.role !== 'Engineer'}
+              canManageAdmin={canManageProjects}
+              canEditProjects={canWriteProjects}
+              canDeleteProjects={canManageProjects}
+              canExportReports={canExportReports}
             />
           )}
 
-          {activeTab === 'team' && (
+          {activeTab === 'team' && (canReadSites || canReadProcesses || canReadRoster) && (
             <TeamSitesView
               sites={data.sites}
               team={data.team}
               tasks={data.tasks}
               configOptions={data.configOptions}
-              canManageAdmin={currentUser.role === 'Senior Manager IT'}
-              canManageStructure={canManageAdmin}
+              canManageAdmin={canManageAdmin}
+              canManageStructure={canManageSites}
               canManageProcesses={canManageProcesses}
-              canManageRoster={canReassignAndManageRoster}
+              canManageRoster={canWriteRoster}
+              canReadSites={canReadSites}
+              canWriteSites={canWriteSites}
+              canManageSites={canManageSites}
+              canReadProcesses={canReadProcesses}
+              canWriteProcesses={canWriteProcesses}
+              canManageProcessesDelete={canManageProcessesPerm}
+              canReadRoster={canReadRoster}
+              canWriteRoster={canWriteRoster}
+              canManageRosterDelete={canManageRosterPerm}
+              canWriteTasks={canWriteTasks}
+              canReassignTasks={canWriteTasks}
               onCreateSite={handleCreateSite}
               onUpdateSite={handleUpdateSite}
               onDeleteSite={handleDeleteSite}
@@ -696,16 +770,17 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'audit' && (
+          {activeTab === 'audit' && canReadReports && (
             <AuditLogsView
               auditLogs={data.auditLogs}
               sites={data.sites}
               selectedSiteId={selectedSiteId}
               onSelectSiteId={setSelectedSiteId}
+              canExportReports={canExportReports}
             />
           )}
 
-          {activeTab === 'setup' && (
+          {activeTab === 'setup' && canReadSetup && (
             <MasterSetupView
               organizationName={data.organizationName}
               sites={data.sites}
@@ -734,6 +809,11 @@ export default function App() {
                 await refreshBootstrap();
                 notify('User account created.');
               }}
+              onUpdateUser={async (id, payload) => {
+                await api.updateUser(id, payload);
+                await refreshBootstrap();
+                notify('User permissions updated.');
+              }}
               onDeleteUser={async (id) => {
                 await api.deleteUser(id);
                 await refreshBootstrap();
@@ -745,7 +825,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'users' && (
+          {activeTab === 'users' && canReadUsers && (
             <UserAccessConsoleView
               users={data.users}
               sites={data.sites}
@@ -769,7 +849,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'email' && (
+          {activeTab === 'email' && canReadEmail && (
             <EmailSetupView
               settings={data.emailSettings}
               logs={data.emailLogs}
@@ -780,7 +860,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'reports' && (
+          {activeTab === 'reports' && canReadReports && (
             <ReportsHostView
               organizationName={data.organizationName}
               sites={data.sites}

@@ -18,6 +18,7 @@ import type {
   TeamRole,
   UserAccount,
 } from '../src/types.ts';
+import { resolveUserPermissions } from '../src/permissions.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_PATH = path.join(DATA_DIR, 'bpo-ops-db.json');
@@ -1338,6 +1339,7 @@ export function sanitizeUser(u: StoredUserAccount): UserAccount {
     siteAccessMode: u.siteAccessMode,
     assignedSiteIds: u.assignedSiteIds,
     linkedMemberId: u.linkedMemberId,
+    permissions: resolveUserPermissions(u),
     active: u.active,
     mustChangePassword: u.mustChangePassword,
     lastLoginAt: u.lastLoginAt,
@@ -1392,6 +1394,9 @@ function migrateDatabaseInPlace(parsed: OpsDatabase): OpsDatabase {
     }
   }
   if (!Array.isArray(parsed.users)) parsed.users = [];
+  for (const u of parsed.users) {
+    u.permissions = resolveUserPermissions(u);
+  }
   if (!parsed.emailSettings) parsed.emailSettings = defaultEmailSettings();
   if (!Array.isArray(parsed.emailSettings.lastAutoSentDateSlots)) {
     parsed.emailSettings.lastAutoSentDateSlots = [];

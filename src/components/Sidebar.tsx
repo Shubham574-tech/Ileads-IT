@@ -14,6 +14,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { hasPermission } from '../permissions.ts';
 import type { UserAccount } from '../types.ts';
 
 export type NavTab =
@@ -56,23 +57,27 @@ export function Sidebar({
   blockedCount,
   todayCount,
 }: SidebarProps) {
-  const canSeeAdminConsoles =
-    currentUser.role === 'Senior Manager IT' || currentUser.role === 'DM';
+  const canSeeTasks = hasPermission(currentUser, 'tasks', 'read');
+  const canSeeProjects = hasPermission(currentUser, 'projects', 'read');
+  const canSeeTeamSites =
+    hasPermission(currentUser, 'sites', 'read') ||
+    hasPermission(currentUser, 'processes', 'read') ||
+    hasPermission(currentUser, 'roster', 'read');
+  const canSeeSetup = hasPermission(currentUser, 'settings', 'read');
+  const canSeeUsers = hasPermission(currentUser, 'users', 'read');
+  const canSeeEmail = hasPermission(currentUser, 'email', 'read');
+  const canSeeReports = hasPermission(currentUser, 'reports', 'read');
 
   const navItems: { id: NavTab; label: string; icon: typeof LayoutDashboard }[] = [
     { id: 'overview', label: 'Command Overview', icon: LayoutDashboard },
-    { id: 'daily', label: 'Daily Task Updates', icon: ClipboardList },
-    { id: 'projects', label: 'IT Projects', icon: FolderKanban },
-    { id: 'team', label: 'Sites & Team Roster', icon: Users },
-    { id: 'audit', label: 'Audit Trail', icon: History },
-    ...(canSeeAdminConsoles
-      ? [
-          { id: 'setup' as NavTab, label: 'Master Setup & Options', icon: SlidersHorizontal },
-          { id: 'users' as NavTab, label: 'User Access Console', icon: ShieldCheck },
-          { id: 'email' as NavTab, label: 'Email & Auto-Digest', icon: Mail },
-        ]
-      : []),
-    { id: 'reports', label: 'Reports & Host Link', icon: FileSpreadsheet },
+    ...(canSeeTasks ? [{ id: 'daily' as NavTab, label: 'Daily Task Updates', icon: ClipboardList }] : []),
+    ...(canSeeProjects ? [{ id: 'projects' as NavTab, label: 'IT Projects', icon: FolderKanban }] : []),
+    ...(canSeeTeamSites ? [{ id: 'team' as NavTab, label: 'Sites & Team Roster', icon: Users }] : []),
+    ...(canSeeReports ? [{ id: 'audit' as NavTab, label: 'Audit Trail', icon: History }] : []),
+    ...(canSeeSetup ? [{ id: 'setup' as NavTab, label: 'Master Setup & Options', icon: SlidersHorizontal }] : []),
+    ...(canSeeUsers ? [{ id: 'users' as NavTab, label: 'User Access Console', icon: ShieldCheck }] : []),
+    ...(canSeeEmail ? [{ id: 'email' as NavTab, label: 'Email & Auto-Digest', icon: Mail }] : []),
+    ...(canSeeReports ? [{ id: 'reports' as NavTab, label: 'Reports & Host Link', icon: FileSpreadsheet }] : []),
   ];
 
   const content = (

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   Building2,
   Clock,
+  Edit2,
   Layers,
   Mail,
   Plus,
@@ -12,6 +13,12 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api.ts';
+import {
+  getDefaultPermissionsForRole,
+  hasPermission,
+  resolveUserPermissions,
+} from '../permissions.ts';
+import { PermissionMatrixEditor, summarizePermissions } from './PermissionMatrixEditor.tsx';
 import type { NavTab } from './Sidebar.tsx';
 import type {
   EmailSettingsPublic,
@@ -23,6 +30,7 @@ import type {
   TeamMember,
   TeamRole,
   UserAccount,
+  UserPermissions,
 } from '../types.ts';
 
 interface MasterSetupViewProps {
@@ -52,9 +60,14 @@ interface MasterSetupViewProps {
     siteAccessMode: SiteAccessMode;
     assignedSiteIds: string[];
     linkedMemberId: string | null;
+    permissions?: UserPermissions;
     password: string;
     mustChangePassword?: boolean;
   }) => Promise<void>;
+  onUpdateUser: (
+    id: string,
+    payload: Partial<UserAccount> & { newPassword?: string }
+  ) => Promise<void>;
   onDeleteUser: (id: string) => Promise<void>;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
@@ -110,13 +123,32 @@ export function MasterSetupView({
   onAddConfigOption,
   onRemoveConfigOption,
   onCreateUser,
+  onUpdateUser,
   onDeleteUser,
   onRefresh,
   onNotify,
   onNavigate,
 }: MasterSetupViewProps) {
   const isSeniorManager = currentUser.role === 'Senior Manager IT';
-  const canAdminManage = isSeniorManager || currentUser.role === 'DM';
+  const actorPermissions = useMemo(() => resolveUserPermissions(currentUser), [currentUser]);
+
+  const canReadEmail = hasPermission(currentUser, 'email', 'read');
+  const canManageEmail = hasPermission(currentUser, 'email', 'manage');
+  const canReadUsers = hasPermission(currentUser, 'users', 'read');
+  const canWriteUsers = hasPermission(currentUser, 'users', 'write');
+  const canManageUsers = hasPermission(currentUser, 'users', 'manage');
+  const canReadSites = hasPermission(currentUser, 'sites', 'read');
+  const canWriteSites = hasPermission(currentUser, 'sites', 'write');
+  const canManageSites = hasPermission(currentUser, 'sites', 'manage');
+  const canReadProcesses = hasPermission(currentUser, 'processes', 'read');
+  const canWriteProcesses = hasPermission(currentUser, 'processes', 'write');
+  const canManageProcesses = hasPermission(currentUser, 'processes', 'manage');
+  const canReadRoster = hasPermission(currentUser, 'roster', 'read');
+  const canWriteRoster = hasPermission(currentUser, 'roster', 'write');
+  const canManageRoster = hasPermission(currentUser, 'roster', 'manage');
+  const canReadOptions = hasPermission(currentUser, 'settings', 'read');
+  const canWriteOptions = hasPermission(currentUser, 'settings', 'write');
+  const canManageOptions = hasPermission(currentUser, 'settings', 'manage');
 
   const [section, setSection] = useState<SetupSection>('ALL');
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -154,7 +186,7 @@ export function MasterSetupView({
     configOptions.specializations[0] || 'Desktop & VDI Support'
   );
 
-  // Quick Add User Login
+  // Quick Add User Login & Permissions
   const [userFullName, setUserFullName] = useState('');
   const [userUsername, setUserUsername] = useState('');
   const [userEmail, setUserEmail] = useState('');
@@ -162,6 +194,12 @@ export function MasterSetupView({
   const [userSiteMode, setUserSiteMode] = useState<SiteAccessMode>('SELECTED');
   const [userSiteIds, setUserSiteIds] = useState<string[]>(sites[0] ? [sites[0].id] : []);
   const [userPassword, setUserPassword] = useState('');
+  const [userPermissions, setUserPermissions] = useState<UserPermissions>(() =>
+    getDefaultPermissionsForRole('Engineer')
+  );
+  const [showQuickPerms, setShowQuickPerms] = useState(false);
+  const [editingPermsUser, setEditingPermsUser] = useState<UserAccount | null>(null);
+  const [editingPermsDraft, setEditingPermsDraft] = useState<UserPermissions | null>(null);
 
   // Inline Email Configuration State
   const [emailEnabled, setEmailEnabled] = useState(emailSettings.enabled);
@@ -316,6 +354,7 @@ export function MasterSetupView({
         siteAccessMode: userRole === 'Senior Manager IT' ? 'ALL' : userSiteMode,
         assignedSiteIds: userSiteMode === 'SELECTED' ? userSiteIds : [],
         linkedMemberId: null,
+        permissions: userPermissions,
         password: userPassword,
         mustChangePassword: true,
       });
@@ -323,6 +362,8 @@ export function MasterSetupView({
       setUserUsername('');
       setUserEmail('');
       setUserPassword('');
+      setUserPermissions(getDefaultPermissionsForRole(userRole));
+      setShowQuickPerms(false);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to create user.', 'err');
     } finally {
@@ -380,7 +421,27 @@ export function MasterSetupView({
     }
   };
 
-  const showSection = (target: SetupSection) => section === 'ALL' || section === target;
+  const sectionPermitted = (target: SetupSection): boolean => {
+    switch (target) {
+      case 'EMAIL':
+        return canReadEmail;
+      case 'USERS':
+        return canReadUsers;
+      case 'SITES':
+        return canReadSites;
+      case 'PROCESSES':
+        return canReadProcesses;
+      case 'ROSTER':
+        return canReadRoster;
+      case 'OPTIONS':
+        return canReadOptions;
+      default:
+        return true;
+    }
+  };
+
+  const showSection = (target: SetupSection) =>
+    sectionPermitted(target) && (section === 'ALL' || section === target);
 
   return (
     <div className="space-y-6">
@@ -394,7 +455,7 @@ export function MasterSetupView({
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Point-and-click GUI to add, configure, or remove Sites, Buildings, Client Processes,
-              Team Roster, User Logins, Email SMTP & Auto-Digest, and Custom Dropdown Options.
+              Team Roster, User Logins & Permissions, Email SMTP, and Dropdown Options.
             </p>
           </div>
 
@@ -403,11 +464,11 @@ export function MasterSetupView({
               type="text"
               value={orgDraft}
               onChange={(e) => setOrgDraft(e.target.value)}
-              disabled={!isSeniorManager}
+              disabled={!canManageOptions}
               aria-label="Organization name"
               className="px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 w-56"
             />
-            {isSeniorManager && (
+            {canManageOptions && (
               <button
                 type="button"
                 disabled={busyKey === 'org' || !orgDraft.trim()}
@@ -431,15 +492,34 @@ export function MasterSetupView({
           {(
             [
               { id: 'ALL', label: 'All GUI Controls' },
-              { id: 'EMAIL', label: `Email Setup (${emailEnabled ? 'On' : 'Off'})` },
-              { id: 'USERS', label: `Users (${users.length})` },
-              { id: 'SITES', label: `Sites & Buildings (${sites.length})` },
-              {
-                id: 'PROCESSES',
-                label: `Processes (${sites.reduce((a, s) => a + s.processes.length, 0)})`,
-              },
-              { id: 'ROSTER', label: `Team Roster (${team.filter((m) => m.active).length})` },
-              { id: 'OPTIONS', label: 'Dropdown Options' },
+              ...(canReadEmail
+                ? [{ id: 'EMAIL' as SetupSection, label: `Email Setup (${emailEnabled ? 'On' : 'Off'})` }]
+                : []),
+              ...(canReadUsers
+                ? [{ id: 'USERS' as SetupSection, label: `Users & Permissions (${users.length})` }]
+                : []),
+              ...(canReadSites
+                ? [{ id: 'SITES' as SetupSection, label: `Sites & Buildings (${sites.length})` }]
+                : []),
+              ...(canReadProcesses
+                ? [
+                    {
+                      id: 'PROCESSES' as SetupSection,
+                      label: `Processes (${sites.reduce((a, s) => a + s.processes.length, 0)})`,
+                    },
+                  ]
+                : []),
+              ...(canReadRoster
+                ? [
+                    {
+                      id: 'ROSTER' as SetupSection,
+                      label: `Team Roster (${team.filter((m) => m.active).length})`,
+                    },
+                  ]
+                : []),
+              ...(canReadOptions
+                ? [{ id: 'OPTIONS' as SetupSection, label: 'Dropdown Options' }]
+                : []),
             ] as { id: SetupSection; label: string }[]
           ).map((tab) => (
             <button
@@ -487,7 +567,7 @@ export function MasterSetupView({
                 <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
-                    disabled={!isSeniorManager}
+                    disabled={!canManageEmail}
                     checked={emailEnabled}
                     onChange={(e) => setEmailEnabled(e.target.checked)}
                     className="rounded border-slate-300 text-blue-600"
@@ -497,7 +577,7 @@ export function MasterSetupView({
                 <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
-                    disabled={!isSeniorManager}
+                    disabled={!canManageEmail}
                     checked={autoDigestEnabled}
                     onChange={(e) => setAutoDigestEnabled(e.target.checked)}
                     className="rounded border-slate-300 text-blue-600"
@@ -513,7 +593,7 @@ export function MasterSetupView({
                   <button
                     key={preset}
                     type="button"
-                    disabled={!isSeniorManager}
+                    disabled={!canManageEmail}
                     onClick={() => applyEmailPreset(preset)}
                     className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors ${
                       emailPreset === preset
@@ -534,7 +614,7 @@ export function MasterSetupView({
                 </label>
                 <input
                   type="text"
-                  disabled={!isSeniorManager}
+                  disabled={!canManageEmail}
                   value={smtpHost}
                   onChange={(e) => setSmtpHost(e.target.value)}
                   placeholder="smtp.office365.com"
@@ -547,7 +627,7 @@ export function MasterSetupView({
                 </label>
                 <input
                   type="number"
-                  disabled={!isSeniorManager}
+                  disabled={!canManageEmail}
                   value={smtpPort}
                   onChange={(e) => setSmtpPort(e.target.value)}
                   className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
@@ -559,7 +639,7 @@ export function MasterSetupView({
                 </label>
                 <input
                   type="text"
-                  disabled={!isSeniorManager}
+                  disabled={!canManageEmail}
                   value={smtpUser}
                   onChange={(e) => setSmtpUser(e.target.value)}
                   placeholder="it-alerts@company.com"
@@ -571,7 +651,7 @@ export function MasterSetupView({
                   <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
                     SMTP Password
                   </label>
-                  {isSeniorManager && emailSettings.hasSmtpPass && !emailSettings.envSmtpActive && (
+                  {canManageEmail && emailSettings.hasSmtpPass && !emailSettings.envSmtpActive && (
                     <button
                       type="button"
                       onClick={() => handleSaveEmailGui(true)}
@@ -583,7 +663,7 @@ export function MasterSetupView({
                 </div>
                 <input
                   type="password"
-                  disabled={!isSeniorManager}
+                  disabled={!canManageEmail}
                   value={smtpPass}
                   onChange={(e) => setSmtpPass(e.target.value)}
                   placeholder={emailSettings.hasSmtpPass ? 'Saved (blank to keep)' : 'Enter password'}
@@ -596,7 +676,7 @@ export function MasterSetupView({
                 </label>
                 <input
                   type="email"
-                  disabled={!isSeniorManager}
+                  disabled={!canManageEmail}
                   value={fromEmail}
                   onChange={(e) => setFromEmail(e.target.value)}
                   placeholder="ops@company.com"
@@ -618,7 +698,7 @@ export function MasterSetupView({
                       className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
                     >
                       <span>{email}</span>
-                      {isSeniorManager && (
+                      {canManageEmail && (
                         <button
                           type="button"
                           onClick={() => setToList((prev) => prev.filter((x) => x !== email))}
@@ -631,7 +711,7 @@ export function MasterSetupView({
                     </span>
                   ))}
                 </div>
-                {isSeniorManager && (
+                {canManageEmail && (
                   <div className="flex items-center gap-1.5">
                     <input
                       type="email"
@@ -680,7 +760,7 @@ export function MasterSetupView({
                       className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
                     >
                       <span>{email}</span>
-                      {isSeniorManager && (
+                      {canManageEmail && (
                         <button
                           type="button"
                           onClick={() => setCcList((prev) => prev.filter((x) => x !== email))}
@@ -693,7 +773,7 @@ export function MasterSetupView({
                     </span>
                   ))}
                 </div>
-                {isSeniorManager && (
+                {canManageEmail && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <input
                       type="email"
@@ -727,7 +807,7 @@ export function MasterSetupView({
                     >
                       <Clock className="w-3 h-3 text-slate-400" />
                       <span>{t}</span>
-                      {isSeniorManager && (
+                      {canManageEmail && (
                         <button
                           type="button"
                           onClick={() => setScheduleTimes((prev) => prev.filter((x) => x !== t))}
@@ -739,7 +819,7 @@ export function MasterSetupView({
                       )}
                     </span>
                   ))}
-                  {isSeniorManager && (
+                  {canManageEmail && (
                     <span className="inline-flex items-center gap-1">
                       <input
                         type="time"
@@ -764,7 +844,7 @@ export function MasterSetupView({
               </div>
             </div>
 
-            {isSeniorManager && (
+            {canManageEmail && (
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
@@ -802,7 +882,7 @@ export function MasterSetupView({
             </button>
           </div>
 
-          {isSeniorManager && (
+          {canWriteUsers && (
             <form
               onSubmit={handleQuickCreateUser}
               className="p-4 bg-slate-50/70 dark:bg-slate-950/40 border-b border-slate-200 dark:border-slate-800 space-y-3"
@@ -853,14 +933,18 @@ export function MasterSetupView({
                   </label>
                   <select
                     value={userRole}
-                    onChange={(e) => setUserRole(e.target.value as TeamRole)}
+                    onChange={(e) => {
+                      const next = e.target.value as TeamRole;
+                      setUserRole(next);
+                      setUserPermissions(getDefaultPermissionsForRole(next));
+                    }}
                     className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
                   >
                     <option value="DM">DM</option>
                     <option value="AM">AM</option>
                     <option value="TL">TL</option>
                     <option value="Engineer">Engineer</option>
-                    <option value="Senior Manager IT">Senior Manager IT</option>
+                    {isSeniorManager && <option value="Senior Manager IT">Senior Manager IT</option>}
                   </select>
                 </div>
                 <div className="sm:col-span-2">
@@ -878,112 +962,152 @@ export function MasterSetupView({
                 </div>
               </div>
 
-              {userRole !== 'Senior Manager IT' && (
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="text-slate-600 dark:text-slate-400 font-medium">
-                      Site Access:
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setUserSiteMode('ALL')}
-                      className={`px-2.5 py-1 rounded-md border ${
-                        userSiteMode === 'ALL'
-                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-blue-600 dark:border-blue-600'
-                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      All Sites
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUserSiteMode('SELECTED')}
-                      className={`px-2.5 py-1 rounded-md border ${
-                        userSiteMode === 'SELECTED'
-                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-blue-600 dark:border-blue-600'
-                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      Selected Sites
-                    </button>
-                    {userSiteMode === 'SELECTED' &&
-                      sites.map((s) => {
-                        const checked = userSiteIds.includes(s.id);
-                        return (
-                          <label
-                            key={s.id}
-                            className="inline-flex items-center gap-1.5 px-2 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md cursor-pointer text-slate-700 dark:text-slate-200"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() =>
-                                setUserSiteIds((prev) =>
-                                  prev.includes(s.id)
-                                    ? prev.filter((x) => x !== s.id)
-                                    : [...prev, s.id]
-                                )
-                              }
-                              className="rounded border-slate-300 text-blue-600"
-                            />
-                            <span className="font-mono">{s.code}</span>
-                          </label>
-                        );
-                      })}
-                  </div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {userRole !== 'Senior Manager IT' && (
+                    <>
+                      <span className="text-slate-600 dark:text-slate-400 font-medium">
+                        Site Access:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setUserSiteMode('ALL')}
+                        className={`px-2.5 py-1 rounded-md border ${
+                          userSiteMode === 'ALL'
+                            ? 'bg-slate-900 text-white border-slate-900 dark:bg-blue-600 dark:border-blue-600'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        All Sites
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUserSiteMode('SELECTED')}
+                        className={`px-2.5 py-1 rounded-md border ${
+                          userSiteMode === 'SELECTED'
+                            ? 'bg-slate-900 text-white border-slate-900 dark:bg-blue-600 dark:border-blue-600'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Selected Sites
+                      </button>
+                      {userSiteMode === 'SELECTED' &&
+                        sites.map((s) => {
+                          const checked = userSiteIds.includes(s.id);
+                          return (
+                            <label
+                              key={s.id}
+                              className="inline-flex items-center gap-1.5 px-2 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md cursor-pointer text-slate-700 dark:text-slate-200"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setUserSiteIds((prev) =>
+                                    prev.includes(s.id)
+                                      ? prev.filter((x) => x !== s.id)
+                                      : [...prev, s.id]
+                                  )
+                                }
+                                className="rounded border-slate-300 text-blue-600"
+                              />
+                              <span className="font-mono">{s.code}</span>
+                            </label>
+                          );
+                        })}
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickPerms((v) => !v)}
+                    className="px-2.5 py-1 rounded-md border border-blue-200 dark:border-blue-900 bg-blue-50/70 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 font-medium"
+                  >
+                    {showQuickPerms ? 'Hide Read/Write/Manage Rules' : 'Configure Read/Write/Manage Rights'}
+                  </button>
+                </div>
 
-                  <button
-                    type="submit"
-                    disabled={busyKey === 'create-user'}
-                    className="inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg whitespace-nowrap"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add User Account</span>
-                  </button>
-                </div>
-              )}
-              {userRole === 'Senior Manager IT' && (
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={busyKey === 'create-user'}
-                    className="inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg whitespace-nowrap"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add User Account</span>
-                  </button>
-                </div>
+                <button
+                  type="submit"
+                  disabled={busyKey === 'create-user'}
+                  className="inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add User Account</span>
+                </button>
+              </div>
+
+              {showQuickPerms && (
+                <PermissionMatrixEditor
+                  role={userRole}
+                  value={userPermissions}
+                  onChange={setUserPermissions}
+                  actorPermissions={actorPermissions}
+                  actorIsSeniorManager={isSeniorManager}
+                  compact
+                />
               )}
             </form>
           )}
 
-          <div className="divide-y divide-slate-200 dark:divide-slate-800 max-h-64 overflow-y-auto">
-            {users.map((u) => (
-              <div key={u.id} className="px-5 py-2.5 flex items-center justify-between gap-3 text-xs">
-                <div className="min-w-0">
-                  <div className="font-medium text-slate-900 dark:text-slate-100 truncate">
-                    {u.fullName}{' '}
-                    <span className="font-mono text-slate-500">@{u.username}</span>
+          <div className="divide-y divide-slate-200 dark:divide-slate-800 max-h-72 overflow-y-auto">
+            {users.map((u) => {
+              const resolvedPerms = resolveUserPermissions(u);
+              const permSummary = summarizePermissions(resolvedPerms);
+              const canEditPerms =
+                canWriteUsers &&
+                u.role !== 'Senior Manager IT' &&
+                (isSeniorManager || u.id !== currentUser.id);
+              const canDelete =
+                canManageUsers &&
+                u.id !== currentUser.id &&
+                (isSeniorManager || u.role !== 'Senior Manager IT');
+
+              return (
+                <div key={u.id} className="px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-medium text-slate-900 dark:text-slate-100 truncate">
+                      {u.fullName}{' '}
+                      <span className="font-mono text-slate-500">@{u.username}</span>
+                    </div>
+                    <div className="text-slate-500 dark:text-slate-400 truncate">
+                      {u.role} · {u.email} ·{' '}
+                      {u.siteAccessMode === 'ALL'
+                        ? 'All Sites'
+                        : u.assignedSiteIds.map((id) => siteMap.get(id)?.code || id).join(', ')}{' '}
+                      ·{' '}
+                      <span className="text-slate-700 dark:text-slate-300 font-medium">
+                        {u.role === 'Senior Manager IT' ? 'Full Manage' : permSummary.highlights}
+                      </span>
+                    </div>
                   </div>
-                  <div className="text-slate-500 dark:text-slate-400 truncate">
-                    {u.role} · {u.email} ·{' '}
-                    {u.siteAccessMode === 'ALL'
-                      ? 'All Sites'
-                      : u.assignedSiteIds.map((id) => siteMap.get(id)?.code || id).join(', ')}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {canEditPerms && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingPermsUser(u);
+                          setEditingPermsDraft(resolvedPerms);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                        <span>Permissions</span>
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteUser(u.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-md"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remove</span>
+                      </button>
+                    )}
                   </div>
                 </div>
-                {isSeniorManager && u.id !== currentUser.id && (
-                  <button
-                    type="button"
-                    onClick={() => onDeleteUser(u.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-md shrink-0"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Remove</span>
-                  </button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -1004,7 +1128,7 @@ export function MasterSetupView({
             </div>
           </div>
 
-          {isSeniorManager && (
+          {canManageSites && (
             <form
               onSubmit={handleQuickCreateSite}
               className="p-4 bg-slate-50/70 dark:bg-slate-950/40 border-b border-slate-200 dark:border-slate-800 space-y-3"
@@ -1150,7 +1274,7 @@ export function MasterSetupView({
                       processes
                     </div>
                   </div>
-                  {isSeniorManager && (
+                  {canManageSites && (
                     <button
                       type="button"
                       disabled={sites.length <= 1}
@@ -1174,7 +1298,7 @@ export function MasterSetupView({
                       className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
                     >
                       <span>{bldg}</span>
-                      {canAdminManage && site.buildings.length > 1 && (
+                      {canManageSites && site.buildings.length > 1 && (
                         <button
                           type="button"
                           onClick={() => onRemoveBuilding(site.id, bldg)}
@@ -1187,26 +1311,28 @@ export function MasterSetupView({
                       )}
                     </div>
                   ))}
-                  <div className="inline-flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={buildingInputs[site.id] || ''}
-                      onChange={(e) =>
-                        setBuildingInputs((prev) => ({ ...prev, [site.id]: e.target.value }))
-                      }
-                      placeholder="New building / tower..."
-                      className="px-2.5 py-1 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 w-40"
-                    />
-                    <button
-                      type="button"
-                      disabled={busyKey === `bldg-${site.id}` || !(buildingInputs[site.id] || '').trim()}
-                      onClick={() => handleQuickAddBuilding(site.id)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>Add Building</span>
-                    </button>
-                  </div>
+                  {canWriteSites && (
+                    <div className="inline-flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={buildingInputs[site.id] || ''}
+                        onChange={(e) =>
+                          setBuildingInputs((prev) => ({ ...prev, [site.id]: e.target.value }))
+                        }
+                        placeholder="New building / tower..."
+                        className="px-2.5 py-1 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 w-40"
+                      />
+                      <button
+                        type="button"
+                        disabled={busyKey === `bldg-${site.id}` || !(buildingInputs[site.id] || '').trim()}
+                        onClick={() => handleQuickAddBuilding(site.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Add Building</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
@@ -1227,129 +1353,131 @@ export function MasterSetupView({
             </p>
           </div>
 
-          <form
-            onSubmit={handleQuickCreateProcess}
-            className="p-4 bg-slate-50/70 dark:bg-slate-950/40 border-b border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end"
-          >
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Site
-              </label>
-              <select
-                value={selectedProcSite?.id || ''}
-                onChange={(e) => {
-                  const nextId = e.target.value;
-                  setProcSiteId(nextId);
-                  const nextSite = sites.find((s) => s.id === nextId);
-                  setProcBuilding(nextSite?.buildings[0] || '');
-                }}
-                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              >
-                {sites.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.code} — {s.city}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="sm:col-span-1">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Code
-              </label>
-              <input
-                type="text"
-                value={procCode}
-                onChange={(e) => setProcCode(e.target.value)}
-                placeholder="FIN-01"
-                className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              />
-            </div>
-            <div className="sm:col-span-3">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Process Name *
-              </label>
-              <input
-                type="text"
-                required
-                value={procName}
-                onChange={(e) => setProcName(e.target.value)}
-                placeholder="UK Retail Banking Voice"
-                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Building
-              </label>
-              <select
-                value={procBuilding}
-                onChange={(e) => setProcBuilding(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              >
-                {(selectedProcSite?.buildings || []).map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Tier
-              </label>
-              <select
-                value={procTier}
-                onChange={(e) => setProcTier(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              >
-                {configOptions.processTiers.map((tier) => (
-                  <option key={tier} value={tier}>
-                    {tier}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="sm:col-span-1">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Seats
-              </label>
-              <input
-                type="number"
-                min="1"
-                value={procSeats}
-                onChange={(e) => setProcSeats(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              />
-            </div>
-            <div className="sm:col-span-1">
-              <button
-                type="submit"
-                disabled={busyKey === 'create-proc' || !procName.trim()}
-                className="w-full inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add</span>
-              </button>
-            </div>
-            <div className="sm:col-span-4">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                IT Support Lead
-              </label>
-              <select
-                value={procLeadId}
-                onChange={(e) => setProcLeadId(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              >
-                {team
-                  .filter((m) => m.active)
-                  .map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({m.role})
+          {canWriteProcesses && (
+            <form
+              onSubmit={handleQuickCreateProcess}
+              className="p-4 bg-slate-50/70 dark:bg-slate-950/40 border-b border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end"
+            >
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Site
+                </label>
+                <select
+                  value={selectedProcSite?.id || ''}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setProcSiteId(nextId);
+                    const nextSite = sites.find((s) => s.id === nextId);
+                    setProcBuilding(nextSite?.buildings[0] || '');
+                  }}
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                >
+                  {sites.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.code} — {s.city}
                     </option>
                   ))}
-              </select>
-            </div>
-          </form>
+                </select>
+              </div>
+              <div className="sm:col-span-1">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Code
+                </label>
+                <input
+                  type="text"
+                  value={procCode}
+                  onChange={(e) => setProcCode(e.target.value)}
+                  placeholder="FIN-01"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Process Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={procName}
+                  onChange={(e) => setProcName(e.target.value)}
+                  placeholder="UK Retail Banking Voice"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Building
+                </label>
+                <select
+                  value={procBuilding}
+                  onChange={(e) => setProcBuilding(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                >
+                  {(selectedProcSite?.buildings || []).map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Tier
+                </label>
+                <select
+                  value={procTier}
+                  onChange={(e) => setProcTier(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                >
+                  {configOptions.processTiers.map((tier) => (
+                    <option key={tier} value={tier}>
+                      {tier}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-1">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Seats
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={procSeats}
+                  onChange={(e) => setProcSeats(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div className="sm:col-span-1">
+                <button
+                  type="submit"
+                  disabled={busyKey === 'create-proc' || !procName.trim()}
+                  className="w-full inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add</span>
+                </button>
+              </div>
+              <div className="sm:col-span-4">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  IT Support Lead
+                </label>
+                <select
+                  value={procLeadId}
+                  onChange={(e) => setProcLeadId(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                >
+                  {team
+                    .filter((m) => m.active)
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.role})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </form>
+          )}
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
@@ -1361,7 +1489,7 @@ export function MasterSetupView({
                   <th className="py-2 px-4 font-medium">Tier</th>
                   <th className="py-2 px-4 font-medium text-right">Seats</th>
                   <th className="py-2 px-4 font-medium">IT Lead</th>
-                  {canAdminManage && <th className="py-2 px-4 font-medium text-right">Remove</th>}
+                  {canManageProcesses && <th className="py-2 px-4 font-medium text-right">Remove</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -1389,7 +1517,7 @@ export function MasterSetupView({
                         <td className="py-2.5 px-4 text-slate-600 dark:text-slate-300 whitespace-nowrap">
                           {lead ? lead.name : 'Unassigned'}
                         </td>
-                        {canAdminManage && (
+                        {canManageProcesses && (
                           <td className="py-2.5 px-4 text-right whitespace-nowrap">
                             <button
                               type="button"
@@ -1424,109 +1552,111 @@ export function MasterSetupView({
             </p>
           </div>
 
-          <form
-            onSubmit={handleQuickCreateMember}
-            className="p-4 bg-slate-50/70 dark:bg-slate-950/40 border-b border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end"
-          >
-            <div className="sm:col-span-1">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Emp ID
-              </label>
-              <input
-                type="text"
-                value={memEmpCode}
-                onChange={(e) => setMemEmpCode(e.target.value)}
-                placeholder="IT-2090"
-                className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              />
-            </div>
-            <div className="sm:col-span-3">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Full Name *
-              </label>
-              <input
-                type="text"
-                required
-                value={memName}
-                onChange={(e) => setMemName(e.target.value)}
-                placeholder="e.g., Arjun Verma"
-                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Role
-              </label>
-              <select
-                value={memRole}
-                onChange={(e) => setMemRole(e.target.value as TeamRole)}
-                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              >
-                <option value="DM">DM</option>
-                <option value="AM">AM</option>
-                <option value="TL">TL</option>
-                <option value="Engineer">Engineer</option>
-              </select>
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Site
-              </label>
-              <select
-                value={memSiteId}
-                onChange={(e) => setMemSiteId(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              >
-                {sites.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.code}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="sm:col-span-1">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Shift
-              </label>
-              <select
-                value={memShift}
-                onChange={(e) => setMemShift(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              >
-                {configOptions.shifts.map((sh) => (
-                  <option key={sh} value={sh}>
-                    {sh}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Specialization
-              </label>
-              <select
-                value={memSpec}
-                onChange={(e) => setMemSpec(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              >
-                {configOptions.specializations.map((sp) => (
-                  <option key={sp} value={sp}>
-                    {sp}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="sm:col-span-1">
-              <button
-                type="submit"
-                disabled={busyKey === 'create-member' || !memName.trim()}
-                className="w-full inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add</span>
-              </button>
-            </div>
-          </form>
+          {canWriteRoster && (
+            <form
+              onSubmit={handleQuickCreateMember}
+              className="p-4 bg-slate-50/70 dark:bg-slate-950/40 border-b border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end"
+            >
+              <div className="sm:col-span-1">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Emp ID
+                </label>
+                <input
+                  type="text"
+                  value={memEmpCode}
+                  onChange={(e) => setMemEmpCode(e.target.value)}
+                  placeholder="IT-2090"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={memName}
+                  onChange={(e) => setMemName(e.target.value)}
+                  placeholder="e.g., Arjun Verma"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Role
+                </label>
+                <select
+                  value={memRole}
+                  onChange={(e) => setMemRole(e.target.value as TeamRole)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                >
+                  <option value="DM">DM</option>
+                  <option value="AM">AM</option>
+                  <option value="TL">TL</option>
+                  <option value="Engineer">Engineer</option>
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Site
+                </label>
+                <select
+                  value={memSiteId}
+                  onChange={(e) => setMemSiteId(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                >
+                  {sites.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.code}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-1">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Shift
+                </label>
+                <select
+                  value={memShift}
+                  onChange={(e) => setMemShift(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                >
+                  {configOptions.shifts.map((sh) => (
+                    <option key={sh} value={sh}>
+                      {sh}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Specialization
+                </label>
+                <select
+                  value={memSpec}
+                  onChange={(e) => setMemSpec(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                >
+                  {configOptions.specializations.map((sp) => (
+                    <option key={sp} value={sp}>
+                      {sp}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-1">
+                <button
+                  type="submit"
+                  disabled={busyKey === 'create-member' || !memName.trim()}
+                  className="w-full inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add</span>
+                </button>
+              </div>
+            </form>
+          )}
 
           <div className="overflow-x-auto max-h-80 overflow-y-auto">
             <table className="w-full text-left border-collapse text-xs">
@@ -1538,7 +1668,7 @@ export function MasterSetupView({
                   <th className="py-2 px-4 font-medium">Site · Shift</th>
                   <th className="py-2 px-4 font-medium">Specialization</th>
                   <th className="py-2 px-4 font-medium">Status</th>
-                  {canAdminManage && <th className="py-2 px-4 font-medium text-right">Remove</th>}
+                  {canManageRoster && <th className="py-2 px-4 font-medium text-right">Remove</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -1572,7 +1702,7 @@ export function MasterSetupView({
                           {m.availabilityStatus}
                         </span>
                       </td>
-                      {canAdminManage && (
+                      {canManageRoster && (
                         <td className="py-2 px-4 text-right whitespace-nowrap">
                           {m.role !== 'Senior Manager IT' && (
                             <button
@@ -1631,7 +1761,7 @@ export function MasterSetupView({
                         className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
                       >
                         <span>{opt}</span>
-                        {canAdminManage && list.length > 1 && (
+                        {canManageOptions && list.length > 1 && (
                           <button
                             type="button"
                             onClick={() => onRemoveConfigOption(grp.key, opt)}
@@ -1646,7 +1776,7 @@ export function MasterSetupView({
                     ))}
                   </div>
 
-                  {canAdminManage && (
+                  {canWriteOptions && (
                     <div className="flex items-center gap-2 pt-1">
                       <input
                         type="text"
@@ -1681,6 +1811,86 @@ export function MasterSetupView({
             })}
           </div>
         </section>
+      )}
+
+      {/* Modal to Edit a User's Action Permissions inline from Master Setup */}
+      {editingPermsUser && editingPermsDraft && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 no-print">
+          <div
+            className="fixed inset-0 bg-slate-950/50"
+            onClick={() => {
+              setEditingPermsUser(null);
+              setEditingPermsDraft(null);
+            }}
+          />
+          <div className="relative z-10 w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden max-h-[92vh] flex flex-col">
+            <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div>
+                <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Permissions · {editingPermsUser.fullName}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  @{editingPermsUser.username} · {editingPermsUser.role}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingPermsUser(null);
+                  setEditingPermsDraft(null);
+                }}
+                className="p-1.5 text-slate-400"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-4">
+              <PermissionMatrixEditor
+                role={editingPermsUser.role}
+                value={editingPermsDraft}
+                onChange={setEditingPermsDraft}
+                actorPermissions={actorPermissions}
+                actorIsSeniorManager={isSeniorManager}
+              />
+
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPermsUser(null);
+                    setEditingPermsDraft(null);
+                  }}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={busyKey === 'save-user-perms'}
+                  onClick={async () => {
+                    setBusyKey('save-user-perms');
+                    try {
+                      await onUpdateUser(editingPermsUser.id, { permissions: editingPermsDraft });
+                      setEditingPermsUser(null);
+                      setEditingPermsDraft(null);
+                    } catch (err) {
+                      onNotify(
+                        err instanceof Error ? err.message : 'Failed to save permissions.',
+                        'err'
+                      );
+                    } finally {
+                      setBusyKey(null);
+                    }
+                  }}
+                  className="px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg"
+                >
+                  {busyKey === 'save-user-perms' ? 'Saving...' : 'Save Permissions'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

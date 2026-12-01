@@ -14,6 +14,7 @@ import {
   appendAuditLog,
   createSeedDatabase,
   createUserToken,
+  defaultEmailSettings,
   encryptSecret,
   getNetworkInfo,
   hashPassword,
@@ -24,6 +25,14 @@ import {
   verifyPassword,
   verifyUserToken,
 } from './server/store.ts';
+import {
+  getDefaultPermissionsForRole,
+  hasPermission,
+  PERMISSION_LEVEL_RANK,
+  PERMISSION_MODULES,
+  resolveUserPermissions,
+  sanitizePermissionsInput,
+} from './src/permissions.ts';
 import type {
   AuthState,
   AvailabilityStatus,
@@ -33,6 +42,8 @@ import type {
   ManagerReviewStatus,
   OpsConfigOptions,
   OpsDatabase,
+  PermissionLevel,
+  PermissionModule,
   ProcessCriticality,
   ProjectHealth,
   ProjectPriority,
@@ -158,6 +169,18 @@ function requireRoles(...allowed: TeamRole[]) {
   };
 }
 
+function requirePermission(mod: PermissionModule, minLevel: PermissionLevel) {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+    if (!req.currentUser || !hasPermission(req.currentUser, mod, minLevel)) {
+      res.status(403).json({
+        error: `Permission denied: "${mod}" requires ${minLevel} access or higher.`,
+      });
+      return;
+    }
+    next();
+  };
+}
+
 function canAccessSite(user: StoredUserAccount, siteId: string): boolean {
   if (user.role === 'Senior Manager IT' || user.siteAccessMode === 'ALL') return true;
   return user.assignedSiteIds.includes(siteId);
@@ -202,7 +225,34 @@ function buildBootstrapPayload(db: OpsDatabase, currentUser: StoredUserAccount):
     (a) => !a.siteId || allowedSiteSet.has(a.siteId)
   );
 
-  const canViewUsers = currentUser.role === 'Senior Manager IT' || currentUser.role === 'DM';
+  const canViewUsers = hasPermission(currentUser, 'users', 'read');
+  const canViewEmail = hasPermission(currentUser, 'email', 'read');
+  const canViewTasks = hasPermission(currentUser, 'tasks', 'read');
+  const canViewProjects = hasPermission(currentUser, 'projects', 'read');
+  const canViewReports = hasPermission(currentUser, 'reports', 'read');
+
+  const maskedEmailSettings = {
+    enabled: false,
+    providerPreset: 'Custom SMTP' as const,
+    smtpHost: '',
+    smtpPort: 587,
+    smtpSecure: false,
+    smtpUser: '',
+    hasSmtpPass: false,
+    envSmtpActive: false,
+    fromName: '',
+    fromEmail: '',
+    toRecipients: [],
+    ccRecipients: [],
+    autoDigestEnabled: false,
+    scheduleTimes: [],
+    includeDays: [],
+    sendBlockerAlerts: false,
+    includeMissingStandupList: false,
+    includeProjectsSummary: false,
+    subjectPrefix: '',
+  };
+
   const auth: AuthState = {
     needsSetup: db.users.length === 0,
     isAuthenticated: true,
@@ -215,15 +265,12 @@ function buildBootstrapPayload(db: OpsDatabase, currentUser: StoredUserAccount):
     configOptions: db.configOptions,
     sites: scopedSites,
     team: scopedTeam,
-    tasks: scopedTasks,
-    projects: scopedProjects,
+    tasks: canViewTasks ? scopedTasks : [],
+    projects: canViewProjects ? scopedProjects : [],
     users: canViewUsers ? db.users.map(sanitizeUser) : [],
-    emailSettings: sanitizeEmailSettings(db.emailSettings),
-    emailLogs:
-      currentUser.role === 'Senior Manager IT' || currentUser.role === 'DM'
-        ? db.emailLogs
-        : [],
-    auditLogs: scopedAuditLogs,
+    emailSettings: canViewEmail ? sanitizeEmailSettings(db.emailSettings) : maskedEmailSettings,
+    emailLogs: canViewEmail ? db.emailLogs : [],
+    auditLogs: canViewReports ? scopedAuditLogs : [],
     auth,
     network: getNetworkInfo(PORT),
   };
@@ -283,6 +330,7 @@ async function startServer() {
         siteAccessMode: 'ALL',
         assignedSiteIds: db.sites.map((s) => s.id),
         linkedMemberId: smMember?.id || null,
+        permissions: getDefaultPermissionsForRole('Senior Manager IT'),
         active: true,
         mustChangePassword: false,
         lastLoginAt: nowIso,
@@ -401,7 +449,7 @@ async function startServer() {
   app.patch(
     '/api/org',
     requireAuth,
-    requireRoles('Senior Manager IT'),
+    requirePermission('settings', 'manage'),
     async (req: AuthenticatedRequest, res) => {
       const organizationName = cleanStr(req.body?.organizationName, 120);
       if (!organizationName) {
@@ -419,7 +467,7 @@ async function startServer() {
   app.get(
     '/api/users',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM'),
+    requirePermission('users', 'read'),
     (_req, res) => {
       const db = loadDatabase();
       res.json(db.users.map(sanitizeUser));
@@ -429,7 +477,7 @@ async function startServer() {
   app.post(
     '/api/users',
     requireAuth,
-    requireRoles('Senior Manager IT'),
+    requirePermission('users', 'write'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const username = cleanStr(req.body?.username, 50).toLowerCase();
@@ -452,9 +500,29 @@ async function startServer() {
         return;
       }
 
+      if (actor.role !== 'Senior Manager IT' && role === 'Senior Manager IT') {
+        res.status(403).json({
+          error: 'Only a Senior Manager IT can create another Senior Manager IT account.',
+        });
+        return;
+      }
+
       if (siteAccessMode === 'SELECTED' && assignedSiteIds.length === 0 && role !== 'Senior Manager IT') {
         res.status(400).json({ error: 'Select at least one site for site-restricted users.' });
         return;
+      }
+
+      const permissions = sanitizePermissionsInput(req.body?.permissions, role);
+      if (actor.role !== 'Senior Manager IT') {
+        const actorPerms = resolveUserPermissions(actor);
+        for (const mod of PERMISSION_MODULES) {
+          if (PERMISSION_LEVEL_RANK[permissions[mod.key]] > PERMISSION_LEVEL_RANK[actorPerms[mod.key]]) {
+            res.status(403).json({
+              error: `You cannot grant "${mod.label}" access higher than your own permission level.`,
+            });
+            return;
+          }
+        }
       }
 
       let duplicate = false;
@@ -469,6 +537,7 @@ async function startServer() {
         siteAccessMode: role === 'Senior Manager IT' ? 'ALL' : siteAccessMode,
         assignedSiteIds,
         linkedMemberId,
+        permissions,
         active: true,
         mustChangePassword,
         lastLoginAt: null,
@@ -510,16 +579,23 @@ async function startServer() {
   app.patch(
     '/api/users/:id',
     requireAuth,
-    requireRoles('Senior Manager IT'),
+    requirePermission('users', 'write'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const targetId = cleanStr(req.params.id, 60);
       let updated: StoredUserAccount | null = null;
       let errMsg: string | null = null;
+      let errCode = 400;
 
       await mutateDatabase((db) => {
         const u = db.users.find((x) => x.id === targetId);
         if (!u) return;
+
+        if (actor.role !== 'Senior Manager IT' && u.role === 'Senior Manager IT') {
+          errCode = 403;
+          errMsg = 'Only a Senior Manager IT can modify a Senior Manager IT account.';
+          return;
+        }
 
         if (req.body?.fullName !== undefined) {
           u.fullName = cleanStr(req.body.fullName, 80) || u.fullName;
@@ -537,8 +613,14 @@ async function startServer() {
           u.email = nextEmail;
         }
         if (req.body?.role !== undefined && VALID_ROLES.has(req.body.role)) {
-          if (u.id === actor.id && req.body.role !== 'Senior Manager IT') {
-            errMsg = 'You cannot downgrade your own Senior Manager IT role.';
+          if (u.id === actor.id && req.body.role !== u.role) {
+            errCode = 403;
+            errMsg = 'You cannot change your own role.';
+            return;
+          }
+          if (actor.role !== 'Senior Manager IT' && req.body.role === 'Senior Manager IT') {
+            errCode = 403;
+            errMsg = 'Only a Senior Manager IT can assign the Senior Manager IT role.';
             return;
           }
           u.role = req.body.role;
@@ -554,7 +636,33 @@ async function startServer() {
         if (req.body?.linkedMemberId !== undefined) {
           u.linkedMemberId = cleanStr(req.body.linkedMemberId, 60) || null;
         }
-        if (typeof req.body?.active === 'boolean') {
+        if (req.body?.permissions !== undefined) {
+          if (u.id === actor.id && actor.role !== 'Senior Manager IT') {
+            errCode = 403;
+            errMsg = 'You cannot modify your own action permissions.';
+            return;
+          }
+          const nextPerms = sanitizePermissionsInput(req.body.permissions, u.role, u.permissions);
+          if (actor.role !== 'Senior Manager IT') {
+            const actorPerms = resolveUserPermissions(actor);
+            for (const mod of PERMISSION_MODULES) {
+              if (PERMISSION_LEVEL_RANK[nextPerms[mod.key]] > PERMISSION_LEVEL_RANK[actorPerms[mod.key]]) {
+                errCode = 403;
+                errMsg = `You cannot grant "${mod.label}" access higher than your own permission level.`;
+                return;
+              }
+            }
+          }
+          u.permissions = nextPerms;
+        } else {
+          u.permissions = resolveUserPermissions(u);
+        }
+        if (typeof req.body?.active === 'boolean' && req.body.active !== u.active) {
+          if (!hasPermission(actor, 'users', 'manage')) {
+            errCode = 403;
+            errMsg = 'Enable/Disable user status requires "users" manage permission.';
+            return;
+          }
           if (u.id === actor.id && !req.body.active) {
             errMsg = 'You cannot disable your own active session account.';
             return;
@@ -579,12 +687,12 @@ async function startServer() {
           action: 'USER_UPDATED',
           entityType: 'UserAccess',
           entityRef: u.username,
-          summary: `Updated account ${u.fullName} (${u.role}, ${u.active ? 'Active' : 'Disabled'}).`,
+          summary: `Updated account & permissions for ${u.fullName} (${u.role}, ${u.active ? 'Active' : 'Disabled'}).`,
         });
       });
 
       if (errMsg) {
-        res.status(400).json({ error: errMsg });
+        res.status(errCode).json({ error: errMsg });
         return;
       }
       if (!updated) {
@@ -598,7 +706,7 @@ async function startServer() {
   app.delete(
     '/api/users/:id',
     requireAuth,
-    requireRoles('Senior Manager IT'),
+    requirePermission('users', 'manage'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const targetId = cleanStr(req.params.id, 60);
@@ -606,8 +714,13 @@ async function startServer() {
         res.status(400).json({ error: 'You cannot delete your own active account.' });
         return;
       }
+      let errMsg: string | null = null;
       await mutateDatabase((db) => {
         const removed = db.users.find((u) => u.id === targetId);
+        if (removed && removed.role === 'Senior Manager IT' && actor.role !== 'Senior Manager IT') {
+          errMsg = 'Only a Senior Manager IT can remove a Senior Manager IT account.';
+          return;
+        }
         db.users = db.users.filter((u) => u.id !== targetId);
         if (removed) {
           appendAuditLog(db, {
@@ -621,6 +734,10 @@ async function startServer() {
           });
         }
       });
+      if (errMsg) {
+        res.status(403).json({ error: errMsg });
+        return;
+      }
       res.json({ ok: true });
     }
   );
@@ -629,7 +746,7 @@ async function startServer() {
   app.get(
     '/api/email/settings',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM'),
+    requirePermission('email', 'read'),
     (_req, res) => {
       const db = loadDatabase();
       res.json({
@@ -642,7 +759,7 @@ async function startServer() {
   app.put(
     '/api/email/settings',
     requireAuth,
-    requireRoles('Senior Manager IT'),
+    requirePermission('email', 'manage'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const preset = VALID_PRESETS.has(req.body?.providerPreset)
@@ -714,7 +831,7 @@ async function startServer() {
   app.post(
     '/api/email/verify',
     requireAuth,
-    requireRoles('Senior Manager IT'),
+    requirePermission('email', 'write'),
     async (_req, res) => {
       try {
         const result = await verifySmtpConnection();
@@ -731,7 +848,7 @@ async function startServer() {
   app.post(
     '/api/email/test',
     requireAuth,
-    requireRoles('Senior Manager IT'),
+    requirePermission('email', 'write'),
     async (req: AuthenticatedRequest, res) => {
       const toEmail = cleanStr(req.body?.toEmail, 120).toLowerCase();
       if (!isValidEmail(toEmail)) {
@@ -760,7 +877,7 @@ async function startServer() {
   app.get(
     '/api/email/preview',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM'),
+    requirePermission('email', 'read'),
     (req, res) => {
       const date = cleanStr(req.query.date, 10);
       const db = loadDatabase();
@@ -772,7 +889,7 @@ async function startServer() {
   app.post(
     '/api/email/send-digest',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM'),
+    requirePermission('email', 'write'),
     async (req: AuthenticatedRequest, res) => {
       const date = cleanStr(req.body?.date, 10);
       try {
@@ -798,7 +915,7 @@ async function startServer() {
   app.post(
     '/api/sites',
     requireAuth,
-    requireRoles('Senior Manager IT'),
+    requirePermission('sites', 'manage'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const code = cleanStr(req.body?.code, 20).toUpperCase();
@@ -854,7 +971,7 @@ async function startServer() {
   app.patch(
     '/api/sites/:id',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM'),
+    requirePermission('sites', 'write'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const siteId = cleanStr(req.params.id, 60);
@@ -908,10 +1025,14 @@ async function startServer() {
   app.delete(
     '/api/sites/:id',
     requireAuth,
-    requireRoles('Senior Manager IT'),
+    requirePermission('sites', 'manage'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const siteId = cleanStr(req.params.id, 60);
+      if (!canAccessSite(actor, siteId)) {
+        res.status(403).json({ error: 'You do not have access to this site.' });
+        return;
+      }
       let errorMsg: string | null = null;
       await mutateDatabase((db) => {
         if (db.sites.length <= 1) {
@@ -949,7 +1070,7 @@ async function startServer() {
   app.post(
     '/api/sites/:id/buildings',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM', 'AM'),
+    requirePermission('sites', 'write'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const siteId = cleanStr(req.params.id, 60);
@@ -1000,7 +1121,7 @@ async function startServer() {
   app.delete(
     '/api/sites/:id/buildings/:name',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM'),
+    requirePermission('sites', 'manage'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const siteId = cleanStr(req.params.id, 60);
@@ -1053,7 +1174,7 @@ async function startServer() {
   app.post(
     '/api/config-options',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM'),
+    requirePermission('settings', 'write'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const group = req.body?.group as keyof OpsConfigOptions;
@@ -1100,7 +1221,7 @@ async function startServer() {
   app.delete(
     '/api/config-options/:group/:value',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM'),
+    requirePermission('settings', 'manage'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const group = req.params.group as keyof OpsConfigOptions;
@@ -1149,7 +1270,7 @@ async function startServer() {
   app.post(
     '/api/sites/:id/processes',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM', 'AM'),
+    requirePermission('processes', 'write'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const siteId = cleanStr(req.params.id, 60);
@@ -1217,7 +1338,7 @@ async function startServer() {
   app.patch(
     '/api/sites/:id/processes/:procId',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM', 'AM'),
+    requirePermission('processes', 'write'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const siteId = cleanStr(req.params.id, 60);
@@ -1276,11 +1397,15 @@ async function startServer() {
   app.delete(
     '/api/sites/:id/processes/:procId',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM'),
+    requirePermission('processes', 'manage'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const siteId = cleanStr(req.params.id, 60);
       const procId = cleanStr(req.params.procId, 60);
+      if (!canAccessSite(actor, siteId)) {
+        res.status(403).json({ error: 'Access denied to this site.' });
+        return;
+      }
       await mutateDatabase((db) => {
         const site = db.sites.find((s) => s.id === siteId);
         if (!site) return;
@@ -1307,7 +1432,7 @@ async function startServer() {
   app.post(
     '/api/team',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM', 'AM', 'TL'),
+    requirePermission('roster', 'write'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const dbCheck = loadDatabase();
@@ -1378,10 +1503,16 @@ async function startServer() {
   app.patch(
     '/api/team/:id',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM', 'AM', 'TL'),
+    requirePermission('roster', 'write'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const memberId = cleanStr(req.params.id, 60);
+      const dbCheck = loadDatabase();
+      const targetCheck = dbCheck.team.find((x) => x.id === memberId);
+      if (targetCheck && !canAccessSite(actor, targetCheck.siteId)) {
+        res.status(403).json({ error: 'Access denied to this site roster.' });
+        return;
+      }
       let updated: TeamMember | null = null;
       let affectedOpenTasks = 0;
 
@@ -1394,7 +1525,10 @@ async function startServer() {
         if (req.body?.name !== undefined) m.name = cleanStr(req.body.name, 80) || m.name;
         if (req.body?.role !== undefined && VALID_ROLES.has(req.body.role)) m.role = req.body.role;
         if (req.body?.reportsToId !== undefined) m.reportsToId = cleanStr(req.body.reportsToId, 60) || null;
-        if (req.body?.siteId !== undefined) m.siteId = cleanStr(req.body.siteId, 60) || m.siteId;
+        if (req.body?.siteId !== undefined) {
+          const nextSite = cleanStr(req.body.siteId, 60);
+          if (nextSite && canAccessSite(actor, nextSite)) m.siteId = nextSite;
+        }
         if (req.body?.shift !== undefined) {
           const nextShift = cleanStr(req.body.shift, 40);
           if (db.configOptions.shifts.includes(nextShift)) m.shift = nextShift;
@@ -1470,10 +1604,16 @@ async function startServer() {
   app.delete(
     '/api/team/:id',
     requireAuth,
-    requireRoles('Senior Manager IT'),
+    requirePermission('roster', 'manage'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const memberId = cleanStr(req.params.id, 60);
+      const dbCheck = loadDatabase();
+      const targetCheck = dbCheck.team.find((x) => x.id === memberId);
+      if (targetCheck && !canAccessSite(actor, targetCheck.siteId)) {
+        res.status(403).json({ error: 'Access denied to this site roster.' });
+        return;
+      }
       await mutateDatabase((db) => {
         const removed = db.team.find((x) => x.id === memberId);
         db.team = db.team.filter((x) => x.id !== memberId);
@@ -1495,7 +1635,11 @@ async function startServer() {
   );
 
   // Daily Tasks CRUD with On-Leave assignment guard + Reassignment + Immutable History
-  app.post('/api/tasks', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post(
+    '/api/tasks',
+    requireAuth,
+    requirePermission('tasks', 'write'),
+    async (req: AuthenticatedRequest, res) => {
     const user = req.currentUser!;
     const dbCheck = loadDatabase();
     const date = cleanStr(req.body?.date, 10);
@@ -1603,7 +1747,11 @@ async function startServer() {
     res.status(201).json(task);
   });
 
-  app.patch('/api/tasks/:id', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.patch(
+    '/api/tasks/:id',
+    requireAuth,
+    requirePermission('tasks', 'write'),
+    async (req: AuthenticatedRequest, res) => {
     const user = req.currentUser!;
     const taskId = cleanStr(req.params.id, 60);
     const dbCheck = loadDatabase();
@@ -1619,9 +1767,10 @@ async function startServer() {
     }
 
     const isManagerSignOffEdit =
-      req.body?.managerReview !== undefined || req.body?.managerComment !== undefined;
-    if (isManagerSignOffEdit && user.role !== 'Senior Manager IT' && user.role !== 'DM') {
-      res.status(403).json({ error: 'Only Senior Manager IT or DM can update manager sign-off.' });
+      (req.body?.managerReview !== undefined && req.body.managerReview !== existing.managerReview) ||
+      (req.body?.managerComment !== undefined && req.body.managerComment !== existing.managerComment);
+    if (isManagerSignOffEdit && !hasPermission(user, 'tasks', 'manage')) {
+      res.status(403).json({ error: 'Updating manager review or escalation requires "tasks" manage permission.' });
       return;
     }
 
@@ -1726,7 +1875,7 @@ async function startServer() {
   app.post(
     '/api/tasks/:id/reassign',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM', 'AM', 'TL'),
+    requirePermission('tasks', 'write'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const taskId = cleanStr(req.params.id, 60);
@@ -1803,7 +1952,7 @@ async function startServer() {
   app.delete(
     '/api/tasks/:id',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM'),
+    requirePermission('tasks', 'manage'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const taskId = cleanStr(req.params.id, 60);
@@ -1831,7 +1980,7 @@ async function startServer() {
   app.post(
     '/api/projects',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM', 'AM', 'TL'),
+    requirePermission('projects', 'write'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const title = cleanStr(req.body?.title, 160);
@@ -1898,7 +2047,7 @@ async function startServer() {
   app.patch(
     '/api/projects/:id',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM', 'AM', 'TL'),
+    requirePermission('projects', 'write'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const projId = cleanStr(req.params.id, 60);
@@ -1954,7 +2103,7 @@ async function startServer() {
   app.delete(
     '/api/projects/:id',
     requireAuth,
-    requireRoles('Senior Manager IT'),
+    requirePermission('projects', 'manage'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const projId = cleanStr(req.params.id, 60);
@@ -1977,7 +2126,11 @@ async function startServer() {
     }
   );
 
-  app.post('/api/projects/:id/milestones', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post(
+    '/api/projects/:id/milestones',
+    requireAuth,
+    requirePermission('projects', 'write'),
+    async (req: AuthenticatedRequest, res) => {
     const actor = req.currentUser!;
     const projId = cleanStr(req.params.id, 60);
     const title = cleanStr(req.body?.title, 160);
@@ -2029,6 +2182,7 @@ async function startServer() {
   app.patch(
     '/api/projects/:id/milestones/:milestoneId',
     requireAuth,
+    requirePermission('projects', 'write'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const projId = cleanStr(req.params.id, 60);
@@ -2078,7 +2232,7 @@ async function startServer() {
   app.delete(
     '/api/projects/:id/milestones/:milestoneId',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM', 'AM', 'TL'),
+    requirePermission('projects', 'manage'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
       const projId = cleanStr(req.params.id, 60);
@@ -2120,7 +2274,11 @@ async function startServer() {
     }
   );
 
-  app.post('/api/projects/:id/updates', requireAuth, async (req: AuthenticatedRequest, res) => {
+  app.post(
+    '/api/projects/:id/updates',
+    requireAuth,
+    requirePermission('projects', 'write'),
+    async (req: AuthenticatedRequest, res) => {
     const user = req.currentUser!;
     const projId = cleanStr(req.params.id, 60);
     const authorId = cleanStr(req.body?.authorId, 60) || user.linkedMemberId || user.id;
@@ -2176,7 +2334,12 @@ async function startServer() {
   });
 
   // Authenticated CSV & Backup Exports
-  app.get('/api/export/tasks.csv', requireAuth, (req: AuthenticatedRequest, res) => {
+  app.get(
+    '/api/export/tasks.csv',
+    requireAuth,
+    requirePermission('tasks', 'read'),
+    requirePermission('reports', 'write'),
+    (req: AuthenticatedRequest, res) => {
     const user = req.currentUser!;
     const db = loadDatabase();
     const dateFilter = cleanStr(req.query.date, 10);
@@ -2239,7 +2402,12 @@ async function startServer() {
     res.send([header, ...lines].join('\r\n'));
   });
 
-  app.get('/api/export/projects.csv', requireAuth, (req: AuthenticatedRequest, res) => {
+  app.get(
+    '/api/export/projects.csv',
+    requireAuth,
+    requirePermission('projects', 'read'),
+    requirePermission('reports', 'write'),
+    (req: AuthenticatedRequest, res) => {
     const user = req.currentUser!;
     const db = loadDatabase();
     const siteMap = new Map(db.sites.map((s) => [s.id, s.code]));
@@ -2282,7 +2450,11 @@ async function startServer() {
     res.send([header, ...lines].join('\r\n'));
   });
 
-  app.get('/api/export/audit.csv', requireAuth, (req: AuthenticatedRequest, res) => {
+  app.get(
+    '/api/export/audit.csv',
+    requireAuth,
+    requirePermission('reports', 'write'),
+    (req: AuthenticatedRequest, res) => {
     const user = req.currentUser!;
     const db = loadDatabase();
     const siteMap = new Map(db.sites.map((s) => [s.id, s.code]));
@@ -2310,18 +2482,22 @@ async function startServer() {
   app.get(
     '/api/backup',
     requireAuth,
-    requireRoles('Senior Manager IT', 'DM'),
-    (_req, res) => {
+    requirePermission('reports', 'manage'),
+    (req: AuthenticatedRequest, res) => {
+      const actor = req.currentUser!;
       const db = loadDatabase();
       const safeExport = {
         exportedAt: new Date().toISOString(),
         organizationName: db.organizationName,
+        configOptions: db.configOptions,
         sites: db.sites,
         team: db.team,
         tasks: db.tasks,
         projects: db.projects,
-        users: db.users.map(sanitizeUser),
-        emailSettings: sanitizeEmailSettings(db.emailSettings),
+        users: hasPermission(actor, 'users', 'read') ? db.users.map(sanitizeUser) : [],
+        emailSettings: hasPermission(actor, 'email', 'read')
+          ? sanitizeEmailSettings(db.emailSettings)
+          : undefined,
         auditLogs: db.auditLogs,
       };
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -2336,7 +2512,7 @@ async function startServer() {
   app.post(
     '/api/reset-demo',
     requireAuth,
-    requireRoles('Senior Manager IT'),
+    requirePermission('settings', 'manage'),
     async (req: AuthenticatedRequest, res) => {
       const fresh = createSeedDatabase();
       await mutateDatabase((db) => {

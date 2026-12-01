@@ -145,6 +145,21 @@ export interface ItProject {
 
 export type SiteAccessMode = 'ALL' | 'SELECTED';
 
+export type PermissionLevel = 'none' | 'read' | 'write' | 'manage';
+
+export type PermissionModule =
+  | 'tasks'
+  | 'projects'
+  | 'sites'
+  | 'processes'
+  | 'roster'
+  | 'users'
+  | 'email'
+  | 'settings'
+  | 'reports';
+
+export type UserPermissions = Record<PermissionModule, PermissionLevel>;
+
 export interface UserAccount {
   id: string;
   username: string;
@@ -154,6 +169,7 @@ export interface UserAccount {
   siteAccessMode: SiteAccessMode;
   assignedSiteIds: string[];
   linkedMemberId: string | null;
+  permissions: UserPermissions;
   active: boolean;
   mustChangePassword: boolean;
   lastLoginAt: string | null;

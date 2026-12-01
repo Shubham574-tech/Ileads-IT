@@ -10,12 +10,19 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import {
+  getDefaultPermissionsForRole,
+  hasPermission,
+  resolveUserPermissions,
+} from '../permissions.ts';
+import { PermissionMatrixEditor, summarizePermissions } from './PermissionMatrixEditor.tsx';
 import type {
   Site,
   SiteAccessMode,
   TeamMember,
   TeamRole,
   UserAccount,
+  UserPermissions,
 } from '../types.ts';
 
 interface UserAccessConsoleViewProps {
@@ -31,6 +38,7 @@ interface UserAccessConsoleViewProps {
     siteAccessMode: SiteAccessMode;
     assignedSiteIds: string[];
     linkedMemberId: string | null;
+    permissions?: UserPermissions;
     password: string;
     mustChangePassword?: boolean;
   }) => Promise<void>;
@@ -57,6 +65,9 @@ export function UserAccessConsoleView({
   const [rosterPrefill, setRosterPrefill] = useState<TeamMember | null>(null);
 
   const isSeniorManager = currentUser.role === 'Senior Manager IT';
+  const canWriteUsers = hasPermission(currentUser, 'users', 'write');
+  const canManageUsers = hasPermission(currentUser, 'users', 'manage');
+  const actorPermissions = useMemo(() => resolveUserPermissions(currentUser), [currentUser]);
   const siteMap = useMemo(() => new Map(sites.map((s) => [s.id, s])), [sites]);
 
   const linkedMemberIds = useMemo(
@@ -138,32 +149,37 @@ export function UserAccessConsoleView({
 
       {/* Role-Based Access Matrix */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-        <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
-          Role-Based Access Policy
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Role & Per-User Action Permission Policy
+          </h2>
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            Each user can be customized with None, Read (View), Write (Add/Edit), or Manage (Add/Edit/Remove) per module
+          </span>
+        </div>
         <div className="mt-3 grid grid-cols-1 md:grid-cols-4 gap-4 text-xs text-slate-600 dark:text-slate-300">
           <div>
             <div className="font-semibold text-slate-900 dark:text-slate-100">Senior Manager IT</div>
             <p className="mt-1 text-slate-500 dark:text-slate-400">
-              All sites, User Access Console, SMTP & auto-email setup, site/roster edits, deletions, and review sign-offs.
+              Full Add / Edit / Remove permissions across all sites, users, email SMTP, processes, roster, and sign-offs.
             </p>
           </div>
           <div>
             <div className="font-semibold text-slate-900 dark:text-slate-100">DM (Deputy Manager)</div>
             <p className="mt-1 text-slate-500 dark:text-slate-400">
-              Multi-site operations, task sign-offs, project governance, manual email digest dispatch, and team roster updates.
+              Defaults to multi-site ops management; customize per-user rights to add/remove sites, users, or SMTP settings.
             </p>
           </div>
           <div>
             <div className="font-semibold text-slate-900 dark:text-slate-100">AM / TL</div>
             <p className="mt-1 text-slate-500 dark:text-slate-400">
-              Site-scoped shift oversight, task logging for engineers, project milestone tracking, and CSV exports.
+              Site-scoped shift oversight, task logging, roster leave updates, and optional delegated admin permissions.
             </p>
           </div>
           <div>
             <div className="font-semibold text-slate-900 dark:text-slate-100">Engineer</div>
             <p className="mt-1 text-slate-500 dark:text-slate-400">
-              Assigned site visibility, daily task submission, shift handover notes, and project progress updates.
+              Assigned site visibility, daily task updates, and project progress; can be granted Read or Write overrides as needed.
             </p>
           </div>
         </div>
@@ -198,7 +214,7 @@ export function UserAccessConsoleView({
             </select>
           </div>
 
-          {isSeniorManager && (
+          {canWriteUsers && (
             <button
               type="button"
               onClick={() => {
@@ -220,7 +236,8 @@ export function UserAccessConsoleView({
               <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/40">
                 <th className="py-2.5 px-5">User</th>
                 <th className="py-2.5 px-4">Role</th>
-                <th className="py-2.5 px-4">Site Access Scope</th>
+                <th className="py-2.5 px-4">Site Scope</th>
+                <th className="py-2.5 px-4">Action Permissions</th>
                 <th className="py-2.5 px-4">Account Status</th>
                 <th className="py-2.5 px-4">Last Sign-In</th>
                 <th className="py-2.5 px-5 text-right">Actions</th>
@@ -234,6 +251,14 @@ export function UserAccessConsoleView({
                     : u.assignedSiteIds
                         .map((id) => siteMap.get(id)?.code || id)
                         .join(', ') || 'No sites';
+                const resolvedPerms = resolveUserPermissions(u);
+                const permSummary = summarizePermissions(resolvedPerms);
+                const canEditTarget =
+                  canWriteUsers && (isSeniorManager || u.role !== 'Senior Manager IT');
+                const canDeleteOrToggleTarget =
+                  canManageUsers &&
+                  u.id !== currentUser.id &&
+                  (isSeniorManager || u.role !== 'Senior Manager IT');
 
                 return (
                   <tr
@@ -261,6 +286,17 @@ export function UserAccessConsoleView({
                     <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">
                       {siteScopeText}
                     </td>
+                    <td className="py-3 px-4 text-xs">
+                      <div className="font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                        {u.role === 'Senior Manager IT' ? 'Full Access (All Modules)' : permSummary.highlights}
+                      </div>
+                      {u.role !== 'Senior Manager IT' && (
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                          Sites: {resolvedPerms.sites} · Users: {resolvedPerms.users} · Email:{' '}
+                          {resolvedPerms.email}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       {u.active ? (
                         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
@@ -280,21 +316,23 @@ export function UserAccessConsoleView({
                         : 'Never signed in'}
                     </td>
                     <td className="py-3 px-5 text-right whitespace-nowrap">
-                      {isSeniorManager ? (
+                      {canEditTarget || canDeleteOrToggleTarget ? (
                         <div className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingUser(u);
-                              setRosterPrefill(null);
-                              setShowModal(true);
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800"
-                          >
-                            <Edit2 className="w-3 h-3" />
-                            <span>Edit</span>
-                          </button>
-                          {u.id !== currentUser.id && (
+                          {canEditTarget && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingUser(u);
+                                setRosterPrefill(null);
+                                setShowModal(true);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800"
+                            >
+                              <Edit2 className="w-3 h-3" />
+                              <span>Edit & Permissions</span>
+                            </button>
+                          )}
+                          {canDeleteOrToggleTarget && (
                             <>
                               <button
                                 type="button"
@@ -327,14 +365,14 @@ export function UserAccessConsoleView({
       </section>
 
       {/* One-Click Provisioning from Team Roster */}
-      {isSeniorManager && unprovisionedRoster.length > 0 && (
+      {canWriteUsers && unprovisionedRoster.length > 0 && (
         <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
             <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
               Quick-Create Logins for Team Roster ({unprovisionedRoster.length})
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Click any DM, AM, TL, or Engineer below to pre-fill their user account with their assigned site and role
+              Click any DM, AM, TL, or Engineer below to pre-fill their user account with their assigned site, role, and action permissions
             </p>
           </div>
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -382,6 +420,8 @@ export function UserAccessConsoleView({
         <UserAccountModal
           editingUser={editingUser}
           rosterPrefill={rosterPrefill}
+          currentUser={currentUser}
+          actorPermissions={actorPermissions}
           sites={sites}
           team={team}
           onClose={() => {
@@ -400,6 +440,8 @@ export function UserAccessConsoleView({
 function UserAccountModal({
   editingUser,
   rosterPrefill,
+  currentUser,
+  actorPermissions,
   sites,
   team,
   onClose,
@@ -408,12 +450,19 @@ function UserAccountModal({
 }: {
   editingUser: UserAccount | null;
   rosterPrefill: TeamMember | null;
+  currentUser: UserAccount;
+  actorPermissions: UserPermissions;
   sites: Site[];
   team: TeamMember[];
   onClose: () => void;
   onSaveCreate: UserAccessConsoleViewProps['onCreateUser'];
   onSaveUpdate: UserAccessConsoleViewProps['onUpdateUser'];
 }) {
+  const isSeniorManager = currentUser.role === 'Senior Manager IT';
+  const isEditingSelfNonAdmin = Boolean(
+    editingUser && editingUser.id === currentUser.id && !isSeniorManager
+  );
+
   const suggestedUsername = rosterPrefill
     ? rosterPrefill.name.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 14)
     : '';
@@ -421,13 +470,18 @@ function UserAccountModal({
     ? `${rosterPrefill.name.toLowerCase().replace(/\s+/g, '.')}@company.com`
     : '';
 
+  const initialRole: TeamRole = editingUser?.role || rosterPrefill?.role || 'Engineer';
+
   const [fullName, setFullName] = useState(
     editingUser?.fullName || rosterPrefill?.name || ''
   );
   const [username, setUsername] = useState(editingUser?.username || suggestedUsername);
   const [email, setEmail] = useState(editingUser?.email || suggestedEmail);
-  const [role, setRole] = useState<TeamRole>(
-    editingUser?.role || rosterPrefill?.role || 'Engineer'
+  const [role, setRole] = useState<TeamRole>(initialRole);
+  const [permissions, setPermissions] = useState<UserPermissions>(() =>
+    editingUser
+      ? resolveUserPermissions(editingUser)
+      : getDefaultPermissionsForRole(initialRole)
   );
   const [siteAccessMode, setSiteAccessMode] = useState<SiteAccessMode>(
     editingUser?.siteAccessMode ||
@@ -448,6 +502,13 @@ function UserAccountModal({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  const handleRoleChange = (nextRole: TeamRole) => {
+    setRole(nextRole);
+    if (!editingUser || nextRole === 'Senior Manager IT') {
+      setPermissions(getDefaultPermissionsForRole(nextRole));
+    }
+  };
 
   const toggleSite = (id: string) => {
     setAssignedSiteIds((prev) =>
@@ -472,7 +533,7 @@ function UserAccountModal({
         await onSaveUpdate(editingUser.id, {
           fullName: fullName.trim(),
           email: email.trim(),
-          role,
+          ...(isEditingSelfNonAdmin ? {} : { role, permissions }),
           siteAccessMode: role === 'Senior Manager IT' ? 'ALL' : siteAccessMode,
           assignedSiteIds,
           linkedMemberId: linkedMemberId || null,
@@ -487,6 +548,7 @@ function UserAccountModal({
           siteAccessMode: role === 'Senior Manager IT' ? 'ALL' : siteAccessMode,
           assignedSiteIds,
           linkedMemberId: linkedMemberId || null,
+          permissions,
           password,
           mustChangePassword,
         });
@@ -502,12 +564,12 @@ function UserAccountModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 no-print">
       <div className="fixed inset-0 bg-slate-950/50" onClick={onClose} />
-      <div className="relative z-10 w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div className="relative z-10 w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden max-h-[92vh] flex flex-col">
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-blue-600" />
             <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-              {editingUser ? `Edit User: ${editingUser.fullName}` : 'Add User Account'}
+              {editingUser ? `Edit User & Permissions: ${editingUser.fullName}` : 'Add User & Configure Permissions'}
             </h3>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 text-slate-400">
@@ -571,10 +633,11 @@ function UserAccountModal({
               </label>
               <select
                 value={role}
-                onChange={(e) => setRole(e.target.value as TeamRole)}
-                className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                disabled={isEditingSelfNonAdmin}
+                onChange={(e) => handleRoleChange(e.target.value as TeamRole)}
+                className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 disabled:opacity-60"
               >
-                <option value="Senior Manager IT">Senior Manager IT</option>
+                {isSeniorManager && <option value="Senior Manager IT">Senior Manager IT</option>}
                 <option value="DM">DM</option>
                 <option value="AM">AM</option>
                 <option value="TL">TL</option>
@@ -661,6 +724,15 @@ function UserAccountModal({
             </div>
           )}
 
+          <PermissionMatrixEditor
+            role={role}
+            value={permissions}
+            onChange={setPermissions}
+            actorPermissions={actorPermissions}
+            actorIsSeniorManager={isSeniorManager}
+            disabled={isEditingSelfNonAdmin}
+          />
+
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               {editingUser
@@ -690,7 +762,7 @@ function UserAccountModal({
               disabled={saving}
               className="px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg"
             >
-              {saving ? 'Saving...' : editingUser ? 'Save User' : 'Create User'}
+              {saving ? 'Saving...' : editingUser ? 'Save User & Permissions' : 'Create User'}
             </button>
           </div>
         </form>

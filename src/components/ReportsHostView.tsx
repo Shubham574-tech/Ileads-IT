@@ -9,6 +9,7 @@ import {
   Shield,
 } from 'lucide-react';
 import { downloadAuthenticatedFile } from '../api.ts';
+import { hasPermission } from '../permissions.ts';
 import type {
   DailyTask,
   ItProject,
@@ -49,8 +50,11 @@ export function ReportsHostView({
   const [savingOrg, setSavingOrg] = useState(false);
 
   const memberMap = useMemo(() => new Map(team.map((m) => [m.id, m])), [team]);
-  const isSeniorManager = currentUser.role === 'Senior Manager IT';
-  const canBackup = isSeniorManager || currentUser.role === 'DM';
+  const canManageSettings = hasPermission(currentUser, 'settings', 'manage');
+  const canExportCsv = hasPermission(currentUser, 'reports', 'write');
+  const canBackup = hasPermission(currentUser, 'reports', 'manage');
+  const canReadTasks = hasPermission(currentUser, 'tasks', 'read');
+  const canReadProjects = hasPermission(currentUser, 'projects', 'read');
 
   const digestText = useMemo(() => {
     const dayTasks = tasks.filter((t) => t.date === reportDate);
@@ -205,11 +209,11 @@ export function ReportsHostView({
               <input
                 type="text"
                 value={orgDraft}
-                disabled={!isSeniorManager}
+                disabled={!canManageSettings}
                 onChange={(e) => setOrgDraft(e.target.value)}
                 className="flex-1 px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 disabled:opacity-60"
               />
-              {isSeniorManager && (
+              {canManageSettings && (
                 <button
                   type="button"
                   disabled={savingOrg || !orgDraft.trim()}
@@ -230,26 +234,30 @@ export function ReportsHostView({
           </div>
 
           <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                downloadAuthenticatedFile('/api/export/tasks.csv', 'bpo-it-daily-tasks.csv')
-              }
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>All Tasks CSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                downloadAuthenticatedFile('/api/export/projects.csv', 'bpo-it-projects.csv')
-              }
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Projects CSV</span>
-            </button>
+            {canExportCsv && canReadTasks && (
+              <button
+                type="button"
+                onClick={() =>
+                  downloadAuthenticatedFile('/api/export/tasks.csv', 'bpo-it-daily-tasks.csv')
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>All Tasks CSV</span>
+              </button>
+            )}
+            {canExportCsv && canReadProjects && (
+              <button
+                type="button"
+                onClick={() =>
+                  downloadAuthenticatedFile('/api/export/projects.csv', 'bpo-it-projects.csv')
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Projects CSV</span>
+              </button>
+            )}
             {canBackup && (
               <button
                 type="button"
@@ -265,7 +273,7 @@ export function ReportsHostView({
                 <span>JSON Backup</span>
               </button>
             )}
-            {isSeniorManager && (
+            {canManageSettings && (
               <button
                 type="button"
                 onClick={onResetDemo}

@@ -8,6 +8,7 @@ interface AuditLogsViewProps {
   sites: Site[];
   selectedSiteId: string;
   onSelectSiteId: (siteId: string) => void;
+  canExportReports?: boolean;
 }
 
 const ENTITY_TYPES: ('ALL' | AuditEntityType)[] = [
@@ -38,6 +39,7 @@ export function AuditLogsView({
   sites,
   selectedSiteId,
   onSelectSiteId,
+  canExportReports = true,
 }: AuditLogsViewProps) {
   const [entityFilter, setEntityFilter] = useState<'ALL' | AuditEntityType>('ALL');
   const [search, setSearch] = useState('');
@@ -84,16 +86,18 @@ export function AuditLogsView({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() =>
-              downloadAuthenticatedFile('/api/export/audit.csv', 'bpo-it-audit-trail.csv')
-            }
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export Audit CSV</span>
-          </button>
+          {canExportReports && (
+            <button
+              type="button"
+              onClick={() =>
+                downloadAuthenticatedFile('/api/export/audit.csv', 'bpo-it-audit-trail.csv')
+              }
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export Audit CSV</span>
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">

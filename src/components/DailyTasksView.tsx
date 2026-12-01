@@ -46,6 +46,9 @@ interface DailyTasksViewProps {
   onInspectTask: (task: DailyTask | null) => void;
   canManageAdmin: boolean;
   canReassign: boolean;
+  canWriteTasks?: boolean;
+  canManageTasks?: boolean;
+  canExportReports?: boolean;
 }
 
 const STATUSES: ('ALL' | TaskStatus)[] = ['ALL', 'Pending', 'In Progress', 'Completed', 'Blocked'];
@@ -77,6 +80,9 @@ export function DailyTasksView({
   onInspectTask,
   canManageAdmin,
   canReassign,
+  canWriteTasks = true,
+  canManageTasks = canManageAdmin,
+  canExportReports = true,
 }: DailyTasksViewProps) {
   const [dateFilter, setDateFilter] = useState<string>(todayLocalDate());
   const [showAllDates, setShowAllDates] = useState<boolean>(false);
@@ -202,22 +208,26 @@ export function DailyTasksView({
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => downloadAuthenticatedFile(csvUrl, 'bpo-it-daily-tasks.csv')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export CSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenNewTask()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Task Update</span>
-            </button>
+            {canExportReports && (
+              <button
+                type="button"
+                onClick={() => downloadAuthenticatedFile(csvUrl, 'bpo-it-daily-tasks.csv')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export CSV</span>
+              </button>
+            )}
+            {canWriteTasks && (
+              <button
+                type="button"
+                onClick={() => onOpenNewTask()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Task Update</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -314,14 +324,16 @@ export function DailyTasksView({
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               Switch to &ldquo;All Dates&rdquo; or log a new shift update for your team.
             </p>
-            <button
-              type="button"
-              onClick={() => onOpenNewTask({ date: dateFilter })}
-              className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Log First Entry</span>
-            </button>
+            {canWriteTasks && (
+              <button
+                type="button"
+                onClick={() => onOpenNewTask({ date: dateFilter })}
+                className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Log First Entry</span>
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -423,10 +435,10 @@ export function DailyTasksView({
                       >
                         <select
                           value={t.status}
-                          disabled={busyId === t.id}
+                          disabled={!canWriteTasks || busyId === t.id}
                           onChange={(e) => handleStatusChange(t.id, e.target.value as TaskStatus)}
                           aria-label={`Change status for ${t.ticketRef}`}
-                          className="text-xs font-medium bg-transparent border border-slate-200 dark:border-slate-700 rounded-md px-2 py-1 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          className="text-xs font-medium bg-transparent border border-slate-200 dark:border-slate-700 rounded-md px-2 py-1 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60"
                         >
                           <option value="Pending">Pending</option>
                           <option value="In Progress">In Progress</option>
@@ -624,16 +636,17 @@ export function DailyTasksView({
 
                 <textarea
                   rows={2}
+                  disabled={!canManageTasks}
                   value={managerCommentDraft}
                   onChange={(e) => setManagerCommentDraft(e.target.value)}
                   placeholder="Add Senior Manager feedback, escalation instruction, or approval note..."
-                  className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
 
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={!canManageAdmin || busyId === inspectedTask.id}
+                    disabled={!canManageTasks || busyId === inspectedTask.id}
                     onClick={() =>
                       handleManagerSignOff(inspectedTask, 'Reviewed', managerCommentDraft)
                     }
@@ -643,7 +656,7 @@ export function DailyTasksView({
                   </button>
                   <button
                     type="button"
-                    disabled={!canManageAdmin || busyId === inspectedTask.id}
+                    disabled={!canManageTasks || busyId === inspectedTask.id}
                     onClick={() =>
                       handleManagerSignOff(inspectedTask, 'Escalated', managerCommentDraft)
                     }
@@ -651,9 +664,9 @@ export function DailyTasksView({
                   >
                     Flag Escalated
                   </button>
-                  {!canManageAdmin && (
+                  {!canManageTasks && (
                     <span className="text-xs text-slate-500 dark:text-slate-400">
-                      Senior Manager IT or DM role required for sign-off.
+                      Requires Tasks &ldquo;Manage&rdquo; permission for sign-off.
                     </span>
                   )}
                 </div>
@@ -662,15 +675,17 @@ export function DailyTasksView({
 
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onEditTask(inspectedTask);
-                  }}
-                  className="px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700"
-                >
-                  Edit Entry
-                </button>
+                {canWriteTasks && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onEditTask(inspectedTask);
+                    }}
+                    className="px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700"
+                  >
+                    Edit Entry
+                  </button>
+                )}
                 {canReassign && inspectedTask.status !== 'Completed' && (
                   <button
                     type="button"
@@ -681,34 +696,36 @@ export function DailyTasksView({
                     <span>Reassign</span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    onInspectTask(null);
-                    onOpenNewTask({
-                      date: todayLocalDate(),
-                      siteId: inspectedTask.siteId,
-                      building: inspectedTask.building,
-                      processId: inspectedTask.processId,
-                      processName: inspectedTask.processName,
-                      shift: inspectedTask.shift,
-                      category: inspectedTask.category,
-                      priority: inspectedTask.priority,
-                      title: inspectedTask.title,
-                      details: inspectedTask.details,
-                      assigneeId: inspectedTask.assigneeId,
-                      status: 'In Progress',
-                      handoverNote: inspectedTask.handoverNote,
-                    });
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Carry Over</span>
-                </button>
+                {canWriteTasks && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onInspectTask(null);
+                      onOpenNewTask({
+                        date: todayLocalDate(),
+                        siteId: inspectedTask.siteId,
+                        building: inspectedTask.building,
+                        processId: inspectedTask.processId,
+                        processName: inspectedTask.processName,
+                        shift: inspectedTask.shift,
+                        category: inspectedTask.category,
+                        priority: inspectedTask.priority,
+                        title: inspectedTask.title,
+                        details: inspectedTask.details,
+                        assigneeId: inspectedTask.assigneeId,
+                        status: 'In Progress',
+                        handoverNote: inspectedTask.handoverNote,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Carry Over</span>
+                  </button>
+                )}
               </div>
 
-              {canManageAdmin && (
+              {canManageTasks && (
                 <button
                   type="button"
                   onClick={async () => {

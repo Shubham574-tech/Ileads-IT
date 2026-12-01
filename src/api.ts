@@ -15,32 +15,10 @@ import type {
   UserAccount,
 } from './types.ts';
 
-const TOKEN_STORAGE_KEY = 'opsledger_session_token';
-
-function readStoredToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    return window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-let sessionBearerToken: string | null = readStoredToken();
+let sessionBearerToken: string | null = null;
 
 export function setSessionToken(token: string | null): void {
   sessionBearerToken = token;
-  if (typeof window !== 'undefined') {
-    try {
-      if (token) {
-        window.sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
-      } else {
-        window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore storage quota / privacy mode errors
-    }
-  }
 }
 
 export function getSessionToken(): string | null {
@@ -148,6 +126,7 @@ export const api = {
     siteAccessMode: SiteAccessMode;
     assignedSiteIds: string[];
     linkedMemberId: string | null;
+    permissions?: import('./types.ts').UserPermissions;
     password: string;
     mustChangePassword?: boolean;
   }) =>
