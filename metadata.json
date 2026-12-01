@@ -1,0 +1,6 @@
+{
+  "name": "OpsLedger IT — BPO Multi-Site Operations & Project Tracker",
+  "description": "Local-hostable daily task handover, shift tracker, and IT project management portal for multi-site BPO IT teams.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
