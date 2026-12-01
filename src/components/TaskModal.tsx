@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import type {
   DailyTask,
+  OpsConfigOptions,
   ShiftType,
   Site,
   TaskCategory,
@@ -14,6 +15,7 @@ import { defaultEtaDateTime, todayLocalDate } from './StatusText.tsx';
 interface TaskModalProps {
   sites: Site[];
   team: TeamMember[];
+  configOptions: OpsConfigOptions;
   activeMemberId: string;
   initialTask?: DailyTask | null;
   prefill?: Partial<DailyTask> | null;
@@ -27,25 +29,30 @@ interface TaskModalProps {
   ) => Promise<void>;
 }
 
-const CATEGORIES: TaskCategory[] = [
-  'Desktop / VDI',
-  'Network / ISP',
-  'Dialer / VoIP',
-  'AD / Access',
-  'Hardware / Assets',
-  'Security / Patching',
-  'Client Onboarding',
-];
-
 export function TaskModal({
   sites,
   team,
+  configOptions,
   activeMemberId,
   initialTask,
   prefill,
   onClose,
   onSave,
 }: TaskModalProps) {
+  const categoryOptions = useMemo(() => {
+    const base = [...configOptions.taskCategories];
+    const current = initialTask?.category || prefill?.category;
+    if (current && !base.includes(current)) base.push(current);
+    return base;
+  }, [configOptions.taskCategories, initialTask?.category, prefill?.category]);
+
+  const shiftOptions = useMemo(() => {
+    const base = [...configOptions.shifts];
+    const current = initialTask?.shift || prefill?.shift;
+    if (current && !base.includes(current)) base.push(current);
+    return base;
+  }, [configOptions.shifts, initialTask?.shift, prefill?.shift]);
+
   const activeTeam = useMemo(() => team.filter((m) => m.active), [team]);
   const availableTeam = useMemo(
     () => activeTeam.filter((m) => m.availabilityStatus !== 'On Leave'),
@@ -81,10 +88,10 @@ export function TaskModal({
   );
   const [processId, setProcessId] = useState(initialTask?.processId || prefill?.processId || '');
   const [shift, setShift] = useState<ShiftType>(
-    initialTask?.shift || prefill?.shift || defaultMemberObj?.shift || 'Morning'
+    initialTask?.shift || prefill?.shift || defaultMemberObj?.shift || shiftOptions[0] || 'Morning'
   );
   const [category, setCategory] = useState<TaskCategory>(
-    initialTask?.category || prefill?.category || 'Desktop / VDI'
+    initialTask?.category || prefill?.category || categoryOptions[0] || 'Desktop / VDI'
   );
   const [priority, setPriority] = useState<TaskPriority>(
     initialTask?.priority || prefill?.priority || 'P2 High'
@@ -375,10 +382,11 @@ export function TaskModal({
                 onChange={(e) => setShift(e.target.value as ShiftType)}
                 className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
               >
-                <option value="Morning">Morning</option>
-                <option value="Afternoon">Afternoon</option>
-                <option value="Night">Night</option>
-                <option value="General">General</option>
+                {shiftOptions.map((sh) => (
+                  <option key={sh} value={sh}>
+                    {sh}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -391,7 +399,7 @@ export function TaskModal({
                 onChange={(e) => setCategory(e.target.value as TaskCategory)}
                 className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
               >
-                {CATEGORIES.map((c) => (
+                {categoryOptions.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>

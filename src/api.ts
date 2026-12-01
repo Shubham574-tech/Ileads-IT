@@ -4,6 +4,7 @@ import type {
   EmailLogEntry,
   EmailSettingsPublic,
   ItProject,
+  OpsConfigOptions,
   ProjectHealth,
   Site,
   SiteAccessMode,
@@ -14,10 +15,32 @@ import type {
   UserAccount,
 } from './types.ts';
 
-let sessionBearerToken: string | null = null;
+const TOKEN_STORAGE_KEY = 'opsledger_session_token';
+
+function readStoredToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+let sessionBearerToken: string | null = readStoredToken();
 
 export function setSessionToken(token: string | null): void {
   sessionBearerToken = token;
+  if (typeof window !== 'undefined') {
+    try {
+      if (token) {
+        window.sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+      } else {
+        window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
 }
 
 export function getSessionToken(): string | null {
@@ -35,6 +58,9 @@ async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(url, { ...init, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401 && !url.startsWith('/api/auth/login') && !url.startsWith('/api/auth/setup')) {
+      setSessionToken(null);
+    }
     throw new Error(typeof data?.error === 'string' ? data.error : `Request failed (${res.status})`);
   }
   return data as T;
@@ -80,7 +106,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-    sessionBearerToken = res.token;
+    setSessionToken(res.token);
     return res;
   },
 
@@ -89,12 +115,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ identifier, password }),
     });
-    sessionBearerToken = res.token;
+    setSessionToken(res.token);
     return res;
   },
 
   logout: () => {
-    sessionBearerToken = null;
+    setSessionToken(null);
   },
 
   changePassword: (currentPassword: string, newPassword: string) =>
@@ -214,6 +240,20 @@ export const api = {
       method: 'DELETE',
     }),
 
+  addBuilding: (siteId: string, name: string) =>
+    apiFetch<Site>(`/api/sites/${encodeURIComponent(siteId)}/buildings`, {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+
+  removeBuilding: (siteId: string, buildingName: string) =>
+    apiFetch<Site>(
+      `/api/sites/${encodeURIComponent(siteId)}/buildings/${encodeURIComponent(buildingName)}`,
+      {
+        method: 'DELETE',
+      }
+    ),
+
   createProcess: (siteId: string, payload: Omit<SiteProcess, 'id'>) =>
     apiFetch<SiteProcess>(`/api/sites/${encodeURIComponent(siteId)}/processes`, {
       method: 'POST',
@@ -232,6 +272,21 @@ export const api = {
   deleteProcess: (siteId: string, procId: string) =>
     apiFetch<{ ok: boolean }>(
       `/api/sites/${encodeURIComponent(siteId)}/processes/${encodeURIComponent(procId)}`,
+      {
+        method: 'DELETE',
+      }
+    ),
+
+  // Master Dropdown Options (Categories, Shifts, Specializations, Process Tiers)
+  addConfigOption: (group: keyof OpsConfigOptions, value: string) =>
+    apiFetch<OpsConfigOptions>('/api/config-options', {
+      method: 'POST',
+      body: JSON.stringify({ group, value }),
+    }),
+
+  removeConfigOption: (group: keyof OpsConfigOptions, value: string) =>
+    apiFetch<OpsConfigOptions>(
+      `/api/config-options/${encodeURIComponent(group)}/${encodeURIComponent(value)}`,
       {
         method: 'DELETE',
       }
@@ -327,6 +382,16 @@ export const api = {
       {
         method: 'PATCH',
         body: JSON.stringify({ completed }),
+      }
+    ),
+
+  deleteMilestone: (projectId: string, milestoneId: string) =>
+    apiFetch<ItProject>(
+      `/api/projects/${encodeURIComponent(projectId)}/milestones/${encodeURIComponent(
+        milestoneId
+      )}`,
+      {
+        method: 'DELETE',
       }
     ),
 

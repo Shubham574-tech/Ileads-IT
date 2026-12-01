@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Menu, Plus, RefreshCw } from 'lucide-react';
+import { Menu, Plus, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { api } from './api.ts';
 import { AuditLogsView } from './components/AuditLogsView.tsx';
 import { AuthGate, ChangePasswordModal } from './components/AuthGate.tsx';
 import { DailyTasksView } from './components/DailyTasksView.tsx';
 import { EmailSetupView } from './components/EmailSetupView.tsx';
+import { MasterSetupView } from './components/MasterSetupView.tsx';
 import { OverviewView } from './components/OverviewView.tsx';
 import { ProjectModal } from './components/ProjectModal.tsx';
 import { ProjectsView } from './components/ProjectsView.tsx';
@@ -19,6 +20,7 @@ import type {
   BootstrapPayload,
   DailyTask,
   ItProject,
+  OpsConfigOptions,
   ProjectHealth,
   Site,
   SiteProcess,
@@ -31,6 +33,7 @@ const TAB_TITLES: Record<NavTab, string> = {
   projects: 'IT Projects & Ramps',
   team: 'Sites, Processes & Team Roster',
   audit: 'Audit & Accountability Trail',
+  setup: 'Master Setup & Options',
   users: 'User Access Console',
   email: 'Email & Auto-Digest',
   reports: 'Reports & Local Host Link',
@@ -285,6 +288,16 @@ export default function App() {
     }
   };
 
+  const handleDeleteMilestone = async (projectId: string, milestoneId: string) => {
+    try {
+      await api.deleteMilestone(projectId, milestoneId);
+      await refreshBootstrap();
+      notify('Milestone removed.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to remove milestone.', 'err');
+    }
+  };
+
   const handleAddProjectUpdate = async (
     projectId: string,
     payload: { authorId: string; summary: string; healthSnapshot: ProjectHealth; date: string }
@@ -335,6 +348,46 @@ export default function App() {
       notify('Site removed.');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Cannot delete site.', 'err');
+    }
+  };
+
+  const handleAddBuilding = async (siteId: string, name: string) => {
+    try {
+      await api.addBuilding(siteId, name);
+      await refreshBootstrap();
+      notify(`Building "${name}" added.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to add building.', 'err');
+    }
+  };
+
+  const handleRemoveBuilding = async (siteId: string, buildingName: string) => {
+    try {
+      await api.removeBuilding(siteId, buildingName);
+      await refreshBootstrap();
+      notify(`Building "${buildingName}" removed.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to remove building.', 'err');
+    }
+  };
+
+  const handleAddConfigOption = async (group: keyof OpsConfigOptions, value: string) => {
+    try {
+      await api.addConfigOption(group, value);
+      await refreshBootstrap();
+      notify(`Option "${value}" added.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to add option.', 'err');
+    }
+  };
+
+  const handleRemoveConfigOption = async (group: keyof OpsConfigOptions, value: string) => {
+    try {
+      await api.removeConfigOption(group, value);
+      await refreshBootstrap();
+      notify(`Option "${value}" removed.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to remove option.', 'err');
     }
   };
 
@@ -499,7 +552,21 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            {canManageAdmin && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('setup')}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                  activeTab === 'setup'
+                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-blue-600 dark:border-blue-600'
+                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Setup & Options</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -535,6 +602,7 @@ export default function App() {
               }}
               onReassignTask={(t) => setReassignTargetTask(t)}
               canReassign={canReassignAndManageRoster}
+              canSeeAdminConsoles={canManageAdmin}
             />
           )}
 
@@ -543,6 +611,7 @@ export default function App() {
               sites={data.sites}
               team={data.team}
               tasks={data.tasks}
+              configOptions={data.configOptions}
               selectedSiteId={selectedSiteId}
               onSelectSiteId={setSelectedSiteId}
               onOpenNewTask={(prefill) => {
@@ -583,6 +652,7 @@ export default function App() {
               }}
               onToggleMilestone={handleToggleMilestone}
               onAddMilestone={handleAddMilestone}
+              onDeleteMilestone={handleDeleteMilestone}
               onAddProjectUpdate={handleAddProjectUpdate}
               onDeleteProject={handleDeleteProject}
               inspectedProject={inspectedProject}
@@ -597,12 +667,16 @@ export default function App() {
               sites={data.sites}
               team={data.team}
               tasks={data.tasks}
+              configOptions={data.configOptions}
               canManageAdmin={currentUser.role === 'Senior Manager IT'}
+              canManageStructure={canManageAdmin}
               canManageProcesses={canManageProcesses}
               canManageRoster={canReassignAndManageRoster}
               onCreateSite={handleCreateSite}
               onUpdateSite={handleUpdateSite}
               onDeleteSite={handleDeleteSite}
+              onAddBuilding={handleAddBuilding}
+              onRemoveBuilding={handleRemoveBuilding}
               onCreateProcess={handleCreateProcess}
               onUpdateProcess={handleUpdateProcess}
               onDeleteProcess={handleDeleteProcess}
@@ -628,6 +702,46 @@ export default function App() {
               sites={data.sites}
               selectedSiteId={selectedSiteId}
               onSelectSiteId={setSelectedSiteId}
+            />
+          )}
+
+          {activeTab === 'setup' && (
+            <MasterSetupView
+              organizationName={data.organizationName}
+              sites={data.sites}
+              team={data.team}
+              users={data.users}
+              emailSettings={data.emailSettings}
+              configOptions={data.configOptions}
+              currentUser={currentUser}
+              onUpdateOrgName={async (name) => {
+                await api.updateOrg(name);
+                await refreshBootstrap();
+                notify('Organization name updated.');
+              }}
+              onCreateSite={handleCreateSite}
+              onDeleteSite={handleDeleteSite}
+              onAddBuilding={handleAddBuilding}
+              onRemoveBuilding={handleRemoveBuilding}
+              onCreateProcess={handleCreateProcess}
+              onDeleteProcess={handleDeleteProcess}
+              onCreateMember={handleCreateMember}
+              onDeleteMember={handleDeleteMember}
+              onAddConfigOption={handleAddConfigOption}
+              onRemoveConfigOption={handleRemoveConfigOption}
+              onCreateUser={async (payload) => {
+                await api.createUser(payload);
+                await refreshBootstrap();
+                notify('User account created.');
+              }}
+              onDeleteUser={async (id) => {
+                await api.deleteUser(id);
+                await refreshBootstrap();
+                notify('User account deleted.');
+              }}
+              onRefresh={refreshBootstrap}
+              onNotify={notify}
+              onNavigate={setActiveTab}
             />
           )}
 
@@ -694,6 +808,7 @@ export default function App() {
         <TaskModal
           sites={data.sites}
           team={data.team}
+          configOptions={data.configOptions}
           activeMemberId={activeMemberId}
           initialTask={editingTask}
           prefill={taskPrefill}

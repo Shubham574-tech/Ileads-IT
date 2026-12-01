@@ -31,6 +31,7 @@ import type {
   DailyTask,
   ItProject,
   ManagerReviewStatus,
+  OpsConfigOptions,
   OpsDatabase,
   ProcessCriticality,
   ProjectHealth,
@@ -55,15 +56,11 @@ const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.argv.includes('--prod') || process.env.NODE_ENV === 'production';
 
 const VALID_ROLES = new Set<TeamRole>(['Senior Manager IT', 'DM', 'AM', 'TL', 'Engineer']);
-const VALID_SHIFTS = new Set<ShiftType>(['Morning', 'Afternoon', 'Night', 'General']);
-const VALID_CATEGORIES = new Set<TaskCategory>([
-  'Desktop / VDI',
-  'Network / ISP',
-  'Dialer / VoIP',
-  'AD / Access',
-  'Hardware / Assets',
-  'Security / Patching',
-  'Client Onboarding',
+const VALID_CONFIG_GROUPS = new Set<keyof OpsConfigOptions>([
+  'taskCategories',
+  'shifts',
+  'specializations',
+  'processTiers',
 ]);
 const VALID_TASK_STATUSES = new Set<TaskStatus>(['Pending', 'In Progress', 'Completed', 'Blocked']);
 const VALID_PRIORITIES = new Set<TaskPriority>(['P1 Critical', 'P2 High', 'P3 Normal']);
@@ -71,7 +68,6 @@ const VALID_REVIEWS = new Set<ManagerReviewStatus>(['Pending Review', 'Reviewed'
 const VALID_PROJ_HEALTH = new Set<ProjectHealth>(['On Track', 'At Risk', 'Blocked', 'Completed']);
 const VALID_PROJ_PRIORITY = new Set<ProjectPriority>(['Critical', 'High', 'Standard']);
 const VALID_AVAILABILITY = new Set<AvailabilityStatus>(['Available', 'On Leave']);
-const VALID_CRITICALITY = new Set<ProcessCriticality>(['Tier 1', 'Tier 2', 'Standard']);
 const VALID_PRESETS = new Set<SmtpProviderPreset>([
   'Custom SMTP',
   'Microsoft 365',
@@ -216,6 +212,7 @@ function buildBootstrapPayload(db: OpsDatabase, currentUser: StoredUserAccount):
 
   return {
     organizationName: db.organizationName,
+    configOptions: db.configOptions,
     sites: scopedSites,
     team: scopedTeam,
     tasks: scopedTasks,
@@ -948,6 +945,206 @@ async function startServer() {
     }
   );
 
+  // Buildings Add / Remove per Site
+  app.post(
+    '/api/sites/:id/buildings',
+    requireAuth,
+    requireRoles('Senior Manager IT', 'DM', 'AM'),
+    async (req: AuthenticatedRequest, res) => {
+      const actor = req.currentUser!;
+      const siteId = cleanStr(req.params.id, 60);
+      if (!canAccessSite(actor, siteId)) {
+        res.status(403).json({ error: 'Access denied to this site.' });
+        return;
+      }
+      const buildingName = cleanStr(req.body?.name, 80);
+      if (!buildingName) {
+        res.status(400).json({ error: 'Building / tower name is required.' });
+        return;
+      }
+
+      let updatedSite: Site | null = null;
+      let errMsg = '';
+      await mutateDatabase((db) => {
+        const site = db.sites.find((s) => s.id === siteId);
+        if (!site) {
+          errMsg = 'Site not found.';
+          return;
+        }
+        if (site.buildings.some((b) => b.toLowerCase() === buildingName.toLowerCase())) {
+          errMsg = `Building "${buildingName}" already exists at ${site.code}.`;
+          return;
+        }
+        site.buildings.push(buildingName);
+        updatedSite = { ...site };
+        appendAuditLog(db, {
+          actorUserId: actor.id,
+          actorName: actor.fullName,
+          actorRole: actor.role,
+          action: 'BUILDING_ADDED',
+          entityType: 'Site',
+          entityRef: site.code,
+          siteId: site.id,
+          summary: `Added building "${buildingName}" to ${site.code}.`,
+        });
+      });
+
+      if (errMsg) {
+        res.status(updatedSite ? 400 : 404).json({ error: errMsg });
+        return;
+      }
+      res.status(201).json(updatedSite);
+    }
+  );
+
+  app.delete(
+    '/api/sites/:id/buildings/:name',
+    requireAuth,
+    requireRoles('Senior Manager IT', 'DM'),
+    async (req: AuthenticatedRequest, res) => {
+      const actor = req.currentUser!;
+      const siteId = cleanStr(req.params.id, 60);
+      const buildingName = cleanStr(req.params.name, 80);
+      if (!canAccessSite(actor, siteId)) {
+        res.status(403).json({ error: 'Access denied to this site.' });
+        return;
+      }
+
+      let updatedSite: Site | null = null;
+      let errMsg = '';
+      await mutateDatabase((db) => {
+        const site = db.sites.find((s) => s.id === siteId);
+        if (!site) {
+          errMsg = 'Site not found.';
+          return;
+        }
+        if (site.buildings.length <= 1) {
+          errMsg = 'Each site must retain at least one building.';
+          return;
+        }
+        const before = site.buildings.length;
+        site.buildings = site.buildings.filter((b) => b !== buildingName);
+        if (site.buildings.length === before) {
+          errMsg = 'Building not found.';
+          return;
+        }
+        updatedSite = { ...site };
+        appendAuditLog(db, {
+          actorUserId: actor.id,
+          actorName: actor.fullName,
+          actorRole: actor.role,
+          action: 'BUILDING_REMOVED',
+          entityType: 'Site',
+          entityRef: site.code,
+          siteId: site.id,
+          summary: `Removed building "${buildingName}" from ${site.code}.`,
+        });
+      });
+
+      if (errMsg) {
+        res.status(400).json({ error: errMsg });
+        return;
+      }
+      res.json(updatedSite);
+    }
+  );
+
+  // Master Dropdown Options Add / Remove (Task Categories, Shifts, Specializations, Process Tiers)
+  app.post(
+    '/api/config-options',
+    requireAuth,
+    requireRoles('Senior Manager IT', 'DM'),
+    async (req: AuthenticatedRequest, res) => {
+      const actor = req.currentUser!;
+      const group = req.body?.group as keyof OpsConfigOptions;
+      const value = cleanStr(req.body?.value, 60);
+
+      if (!VALID_CONFIG_GROUPS.has(group) || !value) {
+        res.status(400).json({ error: 'Valid option category group and non-empty label are required.' });
+        return;
+      }
+
+      let errMsg = '';
+      let updated: OpsConfigOptions | null = null;
+      await mutateDatabase((db) => {
+        const list = db.configOptions[group];
+        if (list.some((item) => item.toLowerCase() === value.toLowerCase())) {
+          errMsg = `"${value}" already exists in ${group}.`;
+          return;
+        }
+        if (list.length >= 30) {
+          errMsg = 'Maximum of 30 options reached for this list.';
+          return;
+        }
+        list.push(value);
+        updated = { ...db.configOptions };
+        appendAuditLog(db, {
+          actorUserId: actor.id,
+          actorName: actor.fullName,
+          actorRole: actor.role,
+          action: 'CONFIG_OPTION_ADDED',
+          entityType: 'Config',
+          entityRef: group,
+          summary: `Added option "${value}" to ${group}.`,
+        });
+      });
+
+      if (errMsg) {
+        res.status(400).json({ error: errMsg });
+        return;
+      }
+      res.status(201).json(updated);
+    }
+  );
+
+  app.delete(
+    '/api/config-options/:group/:value',
+    requireAuth,
+    requireRoles('Senior Manager IT', 'DM'),
+    async (req: AuthenticatedRequest, res) => {
+      const actor = req.currentUser!;
+      const group = req.params.group as keyof OpsConfigOptions;
+      const value = cleanStr(req.params.value, 60);
+
+      if (!VALID_CONFIG_GROUPS.has(group) || !value) {
+        res.status(400).json({ error: 'Invalid option group or value.' });
+        return;
+      }
+
+      let errMsg = '';
+      let updated: OpsConfigOptions | null = null;
+      await mutateDatabase((db) => {
+        const list = db.configOptions[group];
+        if (list.length <= 1) {
+          errMsg = 'At least one option must remain in this list.';
+          return;
+        }
+        const nextList = list.filter((item) => item !== value);
+        if (nextList.length === list.length) {
+          errMsg = 'Option not found.';
+          return;
+        }
+        db.configOptions[group] = nextList;
+        updated = { ...db.configOptions };
+        appendAuditLog(db, {
+          actorUserId: actor.id,
+          actorName: actor.fullName,
+          actorRole: actor.role,
+          action: 'CONFIG_OPTION_REMOVED',
+          entityType: 'Config',
+          entityRef: group,
+          summary: `Removed option "${value}" from ${group}.`,
+        });
+      });
+
+      if (errMsg) {
+        res.status(400).json({ error: errMsg });
+        return;
+      }
+      res.json(updated);
+    }
+  );
+
   // Site Processes CRUD (add multiple processes per site/building)
   app.post(
     '/api/sites/:id/processes',
@@ -961,14 +1158,16 @@ async function startServer() {
         return;
       }
 
+      const dbSnap = loadDatabase();
       const name = cleanStr(req.body?.name, 100);
       const clientCode = cleanStr(req.body?.clientCode, 20).toUpperCase() || 'PROC';
       const building = cleanStr(req.body?.building, 80) || 'Main Building';
       const seats = Math.max(1, Math.min(5000, Number(req.body?.seats) || 50));
       const shiftWindow = cleanStr(req.body?.shiftWindow, 60) || '24x7 (3 Shifts)';
-      const criticality = VALID_CRITICALITY.has(req.body?.criticality)
-        ? (req.body.criticality as ProcessCriticality)
-        : 'Tier 1';
+      const rawCrit = cleanStr(req.body?.criticality, 40);
+      const criticality: ProcessCriticality = dbSnap.configOptions.processTiers.includes(rawCrit)
+        ? rawCrit
+        : dbSnap.configOptions.processTiers[0] || 'Tier 1';
       const leadMemberId = cleanStr(req.body?.leadMemberId, 60);
 
       if (!name) {
@@ -1045,8 +1244,11 @@ async function startServer() {
         }
         if (req.body?.seats !== undefined) proc.seats = Math.max(1, Math.min(5000, Number(req.body.seats) || proc.seats));
         if (req.body?.shiftWindow !== undefined) proc.shiftWindow = cleanStr(req.body.shiftWindow, 60);
-        if (req.body?.criticality !== undefined && VALID_CRITICALITY.has(req.body.criticality)) {
-          proc.criticality = req.body.criticality;
+        if (req.body?.criticality !== undefined) {
+          const nextCrit = cleanStr(req.body.criticality, 40);
+          if (db.configOptions.processTiers.includes(nextCrit)) {
+            proc.criticality = nextCrit;
+          }
         }
         if (req.body?.leadMemberId !== undefined) proc.leadMemberId = cleanStr(req.body.leadMemberId, 60);
         updated = { ...proc };
@@ -1108,12 +1310,16 @@ async function startServer() {
     requireRoles('Senior Manager IT', 'DM', 'AM', 'TL'),
     async (req: AuthenticatedRequest, res) => {
       const actor = req.currentUser!;
+      const dbCheck = loadDatabase();
       const empCode = cleanStr(req.body?.empCode, 30) || `IT-${Math.floor(2100 + Math.random() * 800)}`;
       const name = cleanStr(req.body?.name, 80);
       const role = req.body?.role as TeamRole;
       const reportsToId = cleanStr(req.body?.reportsToId, 60) || null;
       const siteId = cleanStr(req.body?.siteId, 60);
-      const shift = (VALID_SHIFTS.has(req.body?.shift) ? req.body.shift : 'Morning') as ShiftType;
+      const rawShift = cleanStr(req.body?.shift, 40);
+      const shift: ShiftType = dbCheck.configOptions.shifts.includes(rawShift)
+        ? rawShift
+        : dbCheck.configOptions.shifts[0] || 'Morning';
       const specialization = cleanStr(req.body?.specialization, 100) || 'Desktop & Shift Support';
       const contactExt = cleanStr(req.body?.contactExt, 40) || 'ext. 4199';
       const availabilityStatus: AvailabilityStatus = VALID_AVAILABILITY.has(req.body?.availabilityStatus)
@@ -1189,7 +1395,10 @@ async function startServer() {
         if (req.body?.role !== undefined && VALID_ROLES.has(req.body.role)) m.role = req.body.role;
         if (req.body?.reportsToId !== undefined) m.reportsToId = cleanStr(req.body.reportsToId, 60) || null;
         if (req.body?.siteId !== undefined) m.siteId = cleanStr(req.body.siteId, 60) || m.siteId;
-        if (req.body?.shift !== undefined && VALID_SHIFTS.has(req.body.shift)) m.shift = req.body.shift;
+        if (req.body?.shift !== undefined) {
+          const nextShift = cleanStr(req.body.shift, 40);
+          if (db.configOptions.shifts.includes(nextShift)) m.shift = nextShift;
+        }
         if (req.body?.specialization !== undefined) m.specialization = cleanStr(req.body.specialization, 100);
         if (req.body?.contactExt !== undefined) m.contactExt = cleanStr(req.body.contactExt, 40);
         if (typeof req.body?.active === 'boolean') m.active = req.body.active;
@@ -1288,14 +1497,15 @@ async function startServer() {
   // Daily Tasks CRUD with On-Leave assignment guard + Reassignment + Immutable History
   app.post('/api/tasks', requireAuth, async (req: AuthenticatedRequest, res) => {
     const user = req.currentUser!;
+    const dbCheck = loadDatabase();
     const date = cleanStr(req.body?.date, 10);
     const etaRaw = cleanStr(req.body?.etaAt, 20);
     const etaAt = isValidDateTime(etaRaw) ? etaRaw : `${date}T19:00`;
     const siteId = cleanStr(req.body?.siteId, 60);
     const building = cleanStr(req.body?.building, 80);
     const processId = cleanStr(req.body?.processId, 60) || null;
-    const shift = req.body?.shift as ShiftType;
-    const category = req.body?.category as TaskCategory;
+    const shift = cleanStr(req.body?.shift, 40) as ShiftType;
+    const category = cleanStr(req.body?.category, 60) as TaskCategory;
     const priority = (VALID_PRIORITIES.has(req.body?.priority) ? req.body.priority : 'P2 High') as TaskPriority;
     const title = cleanStr(req.body?.title, 200);
     const details = cleanStr(req.body?.details, 2000);
@@ -1307,7 +1517,14 @@ async function startServer() {
     const handoverNote = cleanStr(req.body?.handoverNote, 600);
     const ticketRef = cleanStr(req.body?.ticketRef, 40) || `OPS-${Math.floor(1000 + Math.random() * 8999)}`;
 
-    if (!isValidDate(date) || !siteId || !VALID_SHIFTS.has(shift) || !VALID_CATEGORIES.has(category) || !title || !assigneeId) {
+    if (
+      !isValidDate(date) ||
+      !siteId ||
+      !dbCheck.configOptions.shifts.includes(shift) ||
+      !dbCheck.configOptions.taskCategories.includes(category) ||
+      !title ||
+      !assigneeId
+    ) {
       res.status(400).json({ error: 'Valid date, site, shift, category, assignee, and task summary are required.' });
       return;
     }
@@ -1317,7 +1534,6 @@ async function startServer() {
       return;
     }
 
-    const dbCheck = loadDatabase();
     const assigneeMember = dbCheck.team.find((m) => m.id === assigneeId);
     if (!assigneeMember) {
       res.status(400).json({ error: 'Selected assignee does not exist in team roster.' });
@@ -1447,8 +1663,14 @@ async function startServer() {
         const procObj = t.processId ? siteObj?.processes.find((p) => p.id === t.processId) : null;
         t.processName = procObj?.name || cleanStr(req.body?.processName, 100) || t.processName;
       }
-      if (req.body?.shift !== undefined && VALID_SHIFTS.has(req.body.shift)) t.shift = req.body.shift;
-      if (req.body?.category !== undefined && VALID_CATEGORIES.has(req.body.category)) t.category = req.body.category;
+      if (req.body?.shift !== undefined) {
+        const nextShift = cleanStr(req.body.shift, 40);
+        if (db.configOptions.shifts.includes(nextShift)) t.shift = nextShift;
+      }
+      if (req.body?.category !== undefined) {
+        const nextCat = cleanStr(req.body.category, 60);
+        if (db.configOptions.taskCategories.includes(nextCat)) t.category = nextCat;
+      }
       if (req.body?.priority !== undefined && VALID_PRIORITIES.has(req.body.priority)) t.priority = req.body.priority;
       if (req.body?.title !== undefined) t.title = cleanStr(req.body.title, 200) || t.title;
       if (req.body?.details !== undefined) t.details = cleanStr(req.body.details, 2000);
@@ -1853,6 +2075,51 @@ async function startServer() {
     }
   );
 
+  app.delete(
+    '/api/projects/:id/milestones/:milestoneId',
+    requireAuth,
+    requireRoles('Senior Manager IT', 'DM', 'AM', 'TL'),
+    async (req: AuthenticatedRequest, res) => {
+      const actor = req.currentUser!;
+      const projId = cleanStr(req.params.id, 60);
+      const msId = cleanStr(req.params.milestoneId, 60);
+      let updated: ItProject | null = null;
+
+      await mutateDatabase((db) => {
+        const p = db.projects.find((x) => x.id === projId);
+        if (!p) return;
+        const removed = p.milestones.find((m) => m.id === msId);
+        p.milestones = p.milestones.filter((m) => m.id !== msId);
+        if (p.milestones.length > 0) {
+          const done = p.milestones.filter((m) => m.completed).length;
+          p.progressPercent = Math.round((done / p.milestones.length) * 100);
+        } else {
+          p.progressPercent = 0;
+        }
+        p.updatedAt = new Date().toISOString();
+        updated = { ...p };
+        if (removed) {
+          appendAuditLog(db, {
+            actorUserId: actor.id,
+            actorName: actor.fullName,
+            actorRole: actor.role,
+            action: 'MILESTONE_DELETED',
+            entityType: 'Project',
+            entityRef: p.code,
+            siteId: p.siteIds[0] || null,
+            summary: `Removed milestone "${removed.title}" from ${p.code}.`,
+          });
+        }
+      });
+
+      if (!updated) {
+        res.status(404).json({ error: 'Project not found.' });
+        return;
+      }
+      res.json(updated);
+    }
+  );
+
   app.post('/api/projects/:id/updates', requireAuth, async (req: AuthenticatedRequest, res) => {
     const user = req.currentUser!;
     const projId = cleanStr(req.params.id, 60);
@@ -2074,6 +2341,7 @@ async function startServer() {
       const fresh = createSeedDatabase();
       await mutateDatabase((db) => {
         db.organizationName = fresh.organizationName;
+        db.configOptions = fresh.configOptions;
         db.sites = fresh.sites;
         db.team = fresh.team;
         db.tasks = fresh.tasks;

@@ -9,6 +9,7 @@ import {
   Mail,
   Moon,
   ShieldCheck,
+  SlidersHorizontal,
   Sun,
   Users,
   X,
@@ -21,6 +22,7 @@ export type NavTab =
   | 'projects'
   | 'team'
   | 'audit'
+  | 'setup'
   | 'users'
   | 'email'
   | 'reports';
@@ -65,6 +67,7 @@ export function Sidebar({
     { id: 'audit', label: 'Audit Trail', icon: History },
     ...(canSeeAdminConsoles
       ? [
+          { id: 'setup' as NavTab, label: 'Master Setup & Options', icon: SlidersHorizontal },
           { id: 'users' as NavTab, label: 'User Access Console', icon: ShieldCheck },
           { id: 'email' as NavTab, label: 'Email & Auto-Digest', icon: Mail },
         ]

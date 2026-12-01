@@ -9,6 +9,7 @@ import type {
   EmailSettingsPublic,
   ItProject,
   NetworkInfo,
+  OpsConfigOptions,
   OpsDatabase,
   Site,
   StoredEmailSettings,
@@ -69,6 +70,30 @@ export function defaultEmailSettings(): StoredEmailSettings {
     includeProjectsSummary: true,
     subjectPrefix: '[BPO IT Ops]',
     lastAutoSentDateSlots: [],
+  };
+}
+
+export function defaultConfigOptions(): OpsConfigOptions {
+  return {
+    taskCategories: [
+      'Desktop / VDI',
+      'Network / ISP',
+      'Dialer / VoIP',
+      'AD / Access',
+      'Hardware / Assets',
+      'Security / Patching',
+      'Client Onboarding',
+    ],
+    shifts: ['Morning', 'Afternoon', 'Night', 'General'],
+    specializations: [
+      'Desktop & VDI Support',
+      'Network & ISP Links',
+      'Avaya / Genesys Dialer',
+      'Active Directory & IAM',
+      'Asset & Patching',
+      'NOC Monitoring & L1 Support',
+    ],
+    processTiers: ['Tier 1', 'Tier 2', 'Standard'],
   };
 }
 
@@ -1204,8 +1229,9 @@ export function createSeedDatabase(): OpsDatabase {
   ];
 
   return {
-    version: 3,
+    version: 4,
     organizationName: 'BPO Enterprise IT Operations',
+    configOptions: defaultConfigOptions(),
     adminAuth: {
       passcodeHash: null,
       salt: null,
@@ -1348,6 +1374,23 @@ function migrateDatabaseInPlace(parsed: OpsDatabase): OpsDatabase {
   const seed = createSeedDatabase();
   const seedSiteMap = new Map(seed.sites.map((s) => [s.id, s]));
 
+  const defaults = defaultConfigOptions();
+  if (!parsed.configOptions) {
+    parsed.configOptions = defaults;
+  } else {
+    if (!Array.isArray(parsed.configOptions.taskCategories) || parsed.configOptions.taskCategories.length === 0) {
+      parsed.configOptions.taskCategories = defaults.taskCategories;
+    }
+    if (!Array.isArray(parsed.configOptions.shifts) || parsed.configOptions.shifts.length === 0) {
+      parsed.configOptions.shifts = defaults.shifts;
+    }
+    if (!Array.isArray(parsed.configOptions.specializations) || parsed.configOptions.specializations.length === 0) {
+      parsed.configOptions.specializations = defaults.specializations;
+    }
+    if (!Array.isArray(parsed.configOptions.processTiers) || parsed.configOptions.processTiers.length === 0) {
+      parsed.configOptions.processTiers = defaults.processTiers;
+    }
+  }
   if (!Array.isArray(parsed.users)) parsed.users = [];
   if (!parsed.emailSettings) parsed.emailSettings = defaultEmailSettings();
   if (!Array.isArray(parsed.emailSettings.lastAutoSentDateSlots)) {

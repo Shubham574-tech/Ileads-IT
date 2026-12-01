@@ -14,6 +14,7 @@ import {
 import type {
   AvailabilityStatus,
   DailyTask,
+  OpsConfigOptions,
   ProcessCriticality,
   ShiftType,
   Site,
@@ -27,12 +28,16 @@ interface TeamSitesViewProps {
   sites: Site[];
   team: TeamMember[];
   tasks: DailyTask[];
+  configOptions: OpsConfigOptions;
   canManageAdmin: boolean;
+  canManageStructure: boolean;
   canManageProcesses: boolean;
   canManageRoster: boolean;
   onCreateSite: (payload: Omit<Site, 'id' | 'processes'>) => Promise<void>;
   onUpdateSite: (id: string, payload: Partial<Site>) => Promise<void>;
   onDeleteSite: (id: string) => Promise<void>;
+  onAddBuilding: (siteId: string, name: string) => Promise<void>;
+  onRemoveBuilding: (siteId: string, buildingName: string) => Promise<void>;
   onCreateProcess: (siteId: string, payload: Omit<SiteProcess, 'id'>) => Promise<void>;
   onUpdateProcess: (
     siteId: string,
@@ -59,12 +64,16 @@ export function TeamSitesView({
   sites,
   team,
   tasks,
+  configOptions,
   canManageAdmin,
+  canManageStructure,
   canManageProcesses,
   canManageRoster,
   onCreateSite,
   onUpdateSite,
   onDeleteSite,
+  onAddBuilding,
+  onRemoveBuilding,
   onCreateProcess,
   onUpdateProcess,
   onDeleteProcess,
@@ -79,6 +88,7 @@ export function TeamSitesView({
   const [roleFilter, setRoleFilter] = useState<'ALL' | TeamRole>('ALL');
   const [availabilityFilter, setAvailabilityFilter] = useState<'ALL' | AvailabilityStatus>('ALL');
   const [complianceFilter, setComplianceFilter] = useState<'ALL' | 'LOGGED' | 'MISSING'>('ALL');
+  const [buildingDrafts, setBuildingDrafts] = useState<Record<string, string>>({});
 
   const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
   const [showMemberModal, setShowMemberModal] = useState(false);
@@ -231,13 +241,6 @@ export function TeamSitesView({
                     </h3>
                     <div className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
                       <span>
-                        <span className="text-slate-400">Buildings:</span>{' '}
-                        <span className="font-medium text-slate-800 dark:text-slate-200">
-                          {site.buildings.join(', ')}
-                        </span>
-                      </span>
-                      <span className="text-slate-300 dark:text-slate-700">|</span>
-                      <span>
                         <span className="font-mono tabular-nums">{site.totalSeats}</span> seats ·{' '}
                         <span className="font-mono tabular-nums">{assignedCount}</span> IT staff ·{' '}
                         {site.shiftWindow}
@@ -250,6 +253,68 @@ export function TeamSitesView({
                     <div className="text-xs text-slate-500 dark:text-slate-400">
                       Infra: {site.dialerPlatform} · {site.ispSummary}
                       {site.siteHealthNote ? ` · Note: ${site.siteHealthNote}` : ''}
+                    </div>
+
+                    {/* Buildings Add / Remove Strip */}
+                    <div className="pt-1.5 flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs text-slate-500 dark:text-slate-400 mr-1">
+                        Buildings:
+                      </span>
+                      {site.buildings.map((bldg) => (
+                        <span
+                          key={bldg}
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
+                        >
+                          <span>{bldg}</span>
+                          {canManageStructure && site.buildings.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveBuilding(site.id, bldg)}
+                              className="text-slate-400 hover:text-red-600 dark:hover:text-red-400"
+                              aria-label={`Remove ${bldg} from ${site.code}`}
+                              title="Remove building"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                      {canManageProcesses && (
+                        <span className="inline-flex items-center gap-1">
+                          <input
+                            type="text"
+                            value={buildingDrafts[site.id] || ''}
+                            onChange={(e) =>
+                              setBuildingDrafts((prev) => ({ ...prev, [site.id]: e.target.value }))
+                            }
+                            onKeyDown={async (e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                const val = (buildingDrafts[site.id] || '').trim();
+                                if (!val) return;
+                                await onAddBuilding(site.id, val);
+                                setBuildingDrafts((prev) => ({ ...prev, [site.id]: '' }));
+                              }
+                            }}
+                            placeholder="+ Add building"
+                            className="px-2 py-0.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 w-32"
+                          />
+                          {(buildingDrafts[site.id] || '').trim() && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const val = (buildingDrafts[site.id] || '').trim();
+                                if (!val) return;
+                                await onAddBuilding(site.id, val);
+                                setBuildingDrafts((prev) => ({ ...prev, [site.id]: '' }));
+                              }}
+                              className="px-2 py-0.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md"
+                            >
+                              Add
+                            </button>
+                          )}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -358,7 +423,7 @@ export function TeamSitesView({
                                 <td className="py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
                                   {procLead ? procLead.name : 'Unassigned'}
                                 </td>
-                                {(canManageProcesses || canManageAdmin) && (
+                                {(canManageProcesses || canManageStructure) && (
                                   <td className="py-2 pl-3 text-right whitespace-nowrap">
                                     <div className="inline-flex items-center gap-1.5">
                                       {canManageProcesses && (
@@ -373,7 +438,7 @@ export function TeamSitesView({
                                           <Edit2 className="w-3.5 h-3.5" />
                                         </button>
                                       )}
-                                      {canManageAdmin && (
+                                      {canManageStructure && (
                                         <button
                                           type="button"
                                           onClick={() => onDeleteProcess(site.id, proc.id)}
@@ -629,7 +694,7 @@ export function TeamSitesView({
                             </button>
                           </>
                         )}
-                        {canManageAdmin && m.role !== 'Senior Manager IT' && (
+                        {canManageStructure && m.role !== 'Senior Manager IT' && (
                           <button
                             type="button"
                             onClick={() => onDeleteMember(m.id)}
@@ -671,6 +736,7 @@ export function TeamSitesView({
           site={processModalTarget.site}
           initialProcess={processModalTarget.process}
           team={team}
+          processTiers={configOptions.processTiers}
           onClose={() => setProcessModalTarget(null)}
           onSave={async (payload, procId) => {
             if (procId) {
@@ -688,6 +754,7 @@ export function TeamSitesView({
           initialMember={editingMember}
           sites={sites}
           team={team}
+          configOptions={configOptions}
           onClose={() => setShowMemberModal(false)}
           onSave={async (payload, id) => {
             if (id) {
@@ -729,9 +796,12 @@ function SiteFormModal({
   const [code, setCode] = useState(initialSite?.code || '');
   const [name, setName] = useState(initialSite?.name || '');
   const [city, setCity] = useState(initialSite?.city || '');
-  const [buildingsText, setBuildingsText] = useState(
-    initialSite?.buildings?.join(', ') || 'Tower 1, Tower 2'
+  const [buildings, setBuildings] = useState<string[]>(
+    initialSite?.buildings && initialSite.buildings.length > 0
+      ? initialSite.buildings
+      : ['Tower 1', 'Tower 2']
   );
+  const [newBuildingName, setNewBuildingName] = useState('');
   const [floors, setFloors] = useState(initialSite?.floors || 'Floors 1 & 2');
   const [totalSeats, setTotalSeats] = useState(String(initialSite?.totalSeats ?? 300));
   const [shiftWindow, setShiftWindow] = useState(initialSite?.shiftWindow || '24x7 (3 Shifts)');
@@ -745,12 +815,17 @@ function SiteFormModal({
   const [siteHealthNote, setSiteHealthNote] = useState(initialSite?.siteHealthNote || '');
   const [saving, setSaving] = useState(false);
 
+  const handleAddBuildingItem = () => {
+    const clean = newBuildingName.trim();
+    if (!clean) return;
+    if (!buildings.some((b) => b.toLowerCase() === clean.toLowerCase())) {
+      setBuildings((prev) => [...prev, clean]);
+    }
+    setNewBuildingName('');
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const buildings = buildingsText
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
     setSaving(true);
     try {
       await onSave(
@@ -817,18 +892,53 @@ function SiteFormModal({
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              Buildings / Towers (comma-separated) *
+          <div className="space-y-2">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Buildings / Towers ({buildings.length})
             </label>
-            <input
-              type="text"
-              required
-              value={buildingsText}
-              onChange={(e) => setBuildingsText(e.target.value)}
-              placeholder="Tower 1, Tower 2, Tower 3, Tower 4"
-              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-            />
+            <div className="flex flex-wrap gap-1.5">
+              {buildings.map((b) => (
+                <div
+                  key={b}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
+                >
+                  <span>{b}</span>
+                  {buildings.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setBuildings((prev) => prev.filter((x) => x !== b))}
+                      className="text-slate-400 hover:text-red-600"
+                      aria-label={`Remove ${b}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={newBuildingName}
+                onChange={(e) => setNewBuildingName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddBuildingItem();
+                  }
+                }}
+                placeholder="e.g., Tower 3, Block B..."
+                className="flex-1 px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+              />
+              <button
+                type="button"
+                onClick={handleAddBuildingItem}
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Building</span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-3">
@@ -961,15 +1071,25 @@ function ProcessFormModal({
   site,
   initialProcess,
   team,
+  processTiers,
   onClose,
   onSave,
 }: {
   site: Site;
   initialProcess: SiteProcess | null;
   team: TeamMember[];
+  processTiers: string[];
   onClose: () => void;
   onSave: (payload: Omit<SiteProcess, 'id'>, procId?: string) => Promise<void>;
 }) {
+  const tierOptions = useMemo(() => {
+    const base = [...processTiers];
+    if (initialProcess?.criticality && !base.includes(initialProcess.criticality)) {
+      base.push(initialProcess.criticality);
+    }
+    return base;
+  }, [processTiers, initialProcess?.criticality]);
+
   const [name, setName] = useState(initialProcess?.name || '');
   const [clientCode, setClientCode] = useState(initialProcess?.clientCode || '');
   const [building, setBuilding] = useState(
@@ -980,7 +1100,7 @@ function ProcessFormModal({
     initialProcess?.shiftWindow || '24x7 (3 Shifts)'
   );
   const [criticality, setCriticality] = useState<ProcessCriticality>(
-    initialProcess?.criticality || 'Tier 1'
+    initialProcess?.criticality || tierOptions[0] || 'Tier 1'
   );
   const [leadMemberId, setLeadMemberId] = useState(
     initialProcess?.leadMemberId ||
@@ -1103,9 +1223,11 @@ function ProcessFormModal({
                 onChange={(e) => setCriticality(e.target.value as ProcessCriticality)}
                 className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
               >
-                <option value="Tier 1">Tier 1</option>
-                <option value="Tier 2">Tier 2</option>
-                <option value="Standard">Standard</option>
+                {tierOptions.map((tier) => (
+                  <option key={tier} value={tier}>
+                    {tier}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -1336,15 +1458,31 @@ function MemberFormModal({
   initialMember,
   sites,
   team,
+  configOptions,
   onClose,
   onSave,
 }: {
   initialMember: TeamMember | null;
   sites: Site[];
   team: TeamMember[];
+  configOptions: OpsConfigOptions;
   onClose: () => void;
   onSave: (payload: Omit<TeamMember, 'id' | 'active'>, id?: string) => Promise<void>;
 }) {
+  const shiftOptions = useMemo(() => {
+    const base = [...configOptions.shifts];
+    if (initialMember?.shift && !base.includes(initialMember.shift)) base.push(initialMember.shift);
+    return base;
+  }, [configOptions.shifts, initialMember?.shift]);
+
+  const specOptions = useMemo(() => {
+    const base = [...configOptions.specializations];
+    if (initialMember?.specialization && !base.includes(initialMember.specialization)) {
+      base.push(initialMember.specialization);
+    }
+    return base;
+  }, [configOptions.specializations, initialMember?.specialization]);
+
   const [empCode, setEmpCode] = useState(
     initialMember?.empCode || `IT-${Math.floor(2030 + Math.random() * 900)}`
   );
@@ -1354,9 +1492,11 @@ function MemberFormModal({
     initialMember?.reportsToId || team.find((m) => m.role === 'TL')?.id || ''
   );
   const [siteId, setSiteId] = useState(initialMember?.siteId || sites[0]?.id || '');
-  const [shift, setShift] = useState<ShiftType>(initialMember?.shift || 'Morning');
+  const [shift, setShift] = useState<ShiftType>(
+    initialMember?.shift || shiftOptions[0] || 'Morning'
+  );
   const [specialization, setSpecialization] = useState(
-    initialMember?.specialization || 'Desktop & VDI Support'
+    initialMember?.specialization || specOptions[0] || 'Desktop & VDI Support'
   );
   const [contactExt, setContactExt] = useState(initialMember?.contactExt || 'ext. 4150');
   const [availabilityStatus, setAvailabilityStatus] = useState<AvailabilityStatus>(
@@ -1499,10 +1639,11 @@ function MemberFormModal({
                 onChange={(e) => setShift(e.target.value as ShiftType)}
                 className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
               >
-                <option value="Morning">Morning</option>
-                <option value="Afternoon">Afternoon</option>
-                <option value="Night">Night</option>
-                <option value="General">General</option>
+                {shiftOptions.map((sh) => (
+                  <option key={sh} value={sh}>
+                    {sh}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -1512,12 +1653,17 @@ function MemberFormModal({
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Specialization
               </label>
-              <input
-                type="text"
+              <select
                 value={specialization}
                 onChange={(e) => setSpecialization(e.target.value)}
                 className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              />
+              >
+                {specOptions.map((sp) => (
+                  <option key={sp} value={sp}>
+                    {sp}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">

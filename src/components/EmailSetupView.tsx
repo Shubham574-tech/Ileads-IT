@@ -62,6 +62,8 @@ export function EmailSetupView({
 
   const [toInput, setToInput] = useState(settings.toRecipients.join(', '));
   const [ccInput, setCcInput] = useState(settings.ccRecipients.join(', '));
+  const [newToEmail, setNewToEmail] = useState('');
+  const [newCcEmail, setNewCcEmail] = useState('');
 
   const [autoDigestEnabled, setAutoDigestEnabled] = useState(settings.autoDigestEnabled);
   const [scheduleTimes, setScheduleTimes] = useState<string[]>(
@@ -219,6 +221,61 @@ export function EmailSetupView({
     setToInput(Array.from(existing).join(', '));
   };
 
+  const addSingleRecipient = (type: 'to' | 'cc') => {
+    const rawItems = parseEmails(type === 'to' ? newToEmail : newCcEmail).filter((x) =>
+      x.includes('@')
+    );
+    if (rawItems.length === 0) return;
+    const list = parseEmails(type === 'to' ? toInput : ccInput);
+    const merged = Array.from(new Set([...list, ...rawItems]));
+    if (type === 'to') {
+      setToInput(merged.join(', '));
+      setNewToEmail('');
+    } else {
+      setCcInput(merged.join(', '));
+      setNewCcEmail('');
+    }
+  };
+
+  const removeSingleRecipient = (type: 'to' | 'cc', email: string) => {
+    const list = parseEmails(type === 'to' ? toInput : ccInput).filter((e) => e !== email);
+    if (type === 'to') setToInput(list.join(', '));
+    else setCcInput(list.join(', '));
+  };
+
+  const handleClearSavedPassword = async () => {
+    setSaving(true);
+    try {
+      await api.saveEmailSettings({
+        enabled,
+        providerPreset,
+        smtpHost: smtpHost.trim(),
+        smtpPort: Number(smtpPort) || 587,
+        smtpSecure,
+        smtpUser: smtpUser.trim(),
+        clearSmtpPass: true,
+        fromName: fromName.trim(),
+        fromEmail: fromEmail.trim(),
+        toRecipients: parseEmails(toInput),
+        ccRecipients: parseEmails(ccInput),
+        autoDigestEnabled,
+        scheduleTimes,
+        includeDays,
+        sendBlockerAlerts,
+        includeMissingStandupList,
+        includeProjectsSummary,
+        subjectPrefix: subjectPrefix.trim(),
+      });
+      setSmtpPass('');
+      await onRefresh();
+      onNotify('Saved SMTP password cleared.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to clear SMTP password.', 'err');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Top Action Strip */}
@@ -349,9 +406,21 @@ export function EmailSetupView({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                SMTP Password / App Password
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  SMTP Password / App Password
+                </label>
+                {isSeniorManager && settings.hasSmtpPass && !settings.envSmtpActive && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleClearSavedPassword}
+                    className="text-xs font-medium text-red-700 dark:text-red-400 hover:underline"
+                  >
+                    Remove Saved Password
+                  </button>
+                )}
+              </div>
               <input
                 type="password"
                 disabled={!isSeniorManager}
@@ -456,43 +525,151 @@ export function EmailSetupView({
             </label>
           </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-1">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
               <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                To Recipients (comma-separated)
+                To Recipients ({parseEmails(toInput).length})
               </label>
               {isSeniorManager && (
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={appendLeadershipEmails}
+                    className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline"
+                  >
+                    + Add Leadership Emails
+                  </button>
+                  {parseEmails(toInput).length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setToInput('')}
+                      className="text-xs font-medium text-slate-500 hover:text-red-600"
+                    >
+                      Clear All
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            {parseEmails(toInput).length === 0 ? (
+              <div className="px-3 py-2 text-xs text-slate-400 dark:text-slate-500 bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700 rounded-lg">
+                No To recipients added yet. Add an email below or click + Add Leadership Emails.
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {parseEmails(toInput).map((email) => (
+                  <div
+                    key={email}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
+                  >
+                    <span>{email}</span>
+                    {isSeniorManager && (
+                      <button
+                        type="button"
+                        onClick={() => removeSingleRecipient('to', email)}
+                        className="text-slate-400 hover:text-red-600"
+                        aria-label={`Remove ${email}`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            {isSeniorManager && (
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={newToEmail}
+                  onChange={(e) => setNewToEmail(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addSingleRecipient('to');
+                    }
+                  }}
+                  placeholder="Enter email (e.g. dm@company.com) and click Add To..."
+                  className="flex-1 px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                />
                 <button
                   type="button"
-                  onClick={appendLeadershipEmails}
-                  className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline"
+                  onClick={() => addSingleRecipient('to')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 whitespace-nowrap"
                 >
-                  + Add Leadership Emails
+                  <Plus className="w-3 h-3" />
+                  <span>Add To</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                CC Recipients ({parseEmails(ccInput).length})
+              </label>
+              {isSeniorManager && parseEmails(ccInput).length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCcInput('')}
+                  className="text-xs font-medium text-slate-500 hover:text-red-600"
+                >
+                  Clear All
                 </button>
               )}
             </div>
-            <textarea
-              rows={2}
-              disabled={!isSeniorManager}
-              value={toInput}
-              onChange={(e) => setToInput(e.target.value)}
-              placeholder="sr.manager@company.com, dm@company.com, am@company.com"
-              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              CC Recipients (comma-separated)
-            </label>
-            <input
-              type="text"
-              disabled={!isSeniorManager}
-              value={ccInput}
-              onChange={(e) => setCcInput(e.target.value)}
-              placeholder="tl@company.com, ops-head@company.com"
-              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-            />
+            {parseEmails(ccInput).length === 0 ? (
+              <div className="px-3 py-2 text-xs text-slate-400 dark:text-slate-500 bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700 rounded-lg">
+                No CC recipients configured.
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {parseEmails(ccInput).map((email) => (
+                  <div
+                    key={email}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
+                  >
+                    <span>{email}</span>
+                    {isSeniorManager && (
+                      <button
+                        type="button"
+                        onClick={() => removeSingleRecipient('cc', email)}
+                        className="text-slate-400 hover:text-red-600"
+                        aria-label={`Remove CC ${email}`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            {isSeniorManager && (
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={newCcEmail}
+                  onChange={(e) => setNewCcEmail(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addSingleRecipient('cc');
+                    }
+                  }}
+                  placeholder="Enter CC email (e.g. tl@company.com) and click Add CC..."
+                  className="flex-1 px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => addSingleRecipient('cc')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Add CC</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <div>

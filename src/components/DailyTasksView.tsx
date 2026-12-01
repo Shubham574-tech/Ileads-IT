@@ -15,6 +15,7 @@ import { downloadAuthenticatedFile } from '../api.ts';
 import type {
   DailyTask,
   ManagerReviewStatus,
+  OpsConfigOptions,
   ShiftType,
   Site,
   TaskStatus,
@@ -33,6 +34,7 @@ interface DailyTasksViewProps {
   sites: Site[];
   team: TeamMember[];
   tasks: DailyTask[];
+  configOptions: OpsConfigOptions;
   selectedSiteId: string;
   onSelectSiteId: (id: string) => void;
   onOpenNewTask: (prefill?: Partial<DailyTask>) => void;
@@ -46,7 +48,6 @@ interface DailyTasksViewProps {
   canReassign: boolean;
 }
 
-const SHIFTS: ('ALL' | ShiftType)[] = ['ALL', 'Morning', 'Afternoon', 'Night', 'General'];
 const STATUSES: ('ALL' | TaskStatus)[] = ['ALL', 'Pending', 'In Progress', 'Completed', 'Blocked'];
 const ROLES: ('ALL' | TeamRole)[] = ['ALL', 'DM', 'AM', 'TL', 'Engineer'];
 
@@ -64,6 +65,7 @@ export function DailyTasksView({
   sites,
   team,
   tasks,
+  configOptions,
   selectedSiteId,
   onSelectSiteId,
   onOpenNewTask,
@@ -79,11 +81,14 @@ export function DailyTasksView({
   const [dateFilter, setDateFilter] = useState<string>(todayLocalDate());
   const [showAllDates, setShowAllDates] = useState<boolean>(false);
   const [shiftFilter, setShiftFilter] = useState<'ALL' | ShiftType>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | TaskStatus>('ALL');
   const [roleFilter, setRoleFilter] = useState<'ALL' | TeamRole>('ALL');
   const [search, setSearch] = useState<string>('');
   const [managerCommentDraft, setManagerCommentDraft] = useState<string>('');
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  const shiftOptions = useMemo(() => ['ALL', ...configOptions.shifts], [configOptions.shifts]);
 
   const siteMap = useMemo(() => new Map(sites.map((s) => [s.id, s])), [sites]);
   const memberMap = useMemo(() => new Map(team.map((m) => [m.id, m])), [team]);
@@ -94,6 +99,7 @@ export function DailyTasksView({
       if (!showAllDates && dateFilter && t.date !== dateFilter) return false;
       if (selectedSiteId !== 'ALL' && t.siteId !== selectedSiteId) return false;
       if (shiftFilter !== 'ALL' && t.shift !== shiftFilter) return false;
+      if (categoryFilter !== 'ALL' && t.category !== categoryFilter) return false;
       if (statusFilter !== 'ALL' && t.status !== statusFilter) return false;
       const assignee = memberMap.get(t.assigneeId);
       if (roleFilter !== 'ALL' && assignee?.role !== roleFilter) return false;
@@ -111,6 +117,7 @@ export function DailyTasksView({
     dateFilter,
     selectedSiteId,
     shiftFilter,
+    categoryFilter,
     statusFilter,
     roleFilter,
     search,
@@ -243,8 +250,22 @@ export function DailyTasksView({
             ))}
           </select>
 
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            aria-label="Filter by category"
+            className="px-2.5 py-1.5 text-xs font-medium bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-200"
+          >
+            <option value="ALL">All Categories</option>
+            {configOptions.taskCategories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+
           <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg overflow-x-auto">
-            {SHIFTS.map((sh) => (
+            {shiftOptions.map((sh) => (
               <button
                 key={sh}
                 type="button"

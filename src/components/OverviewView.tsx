@@ -2,8 +2,12 @@ import {
   AlertTriangle,
   ArrowRight,
   ArrowRightLeft,
+  Building2,
   CheckCircle2,
   Clock,
+  Mail,
+  ShieldCheck,
+  SlidersHorizontal,
   UserX,
 } from 'lucide-react';
 import type { DailyTask, ItProject, Site, TeamMember } from '../types.ts';
@@ -30,6 +34,7 @@ interface OverviewViewProps {
   onOpenProjectDetail: (project: ItProject) => void;
   onReassignTask: (task: DailyTask) => void;
   canReassign: boolean;
+  canSeeAdminConsoles?: boolean;
 }
 
 export function OverviewView({
@@ -44,6 +49,7 @@ export function OverviewView({
   onOpenProjectDetail,
   onReassignTask,
   canReassign,
+  canSeeAdminConsoles = false,
 }: OverviewViewProps) {
   const today = todayLocalDate();
   const activeMembers = team.filter((m) => m.active);
@@ -230,6 +236,50 @@ export function OverviewView({
           </div>
         </div>
       </div>
+
+      {/* Quick GUI Administration Bar */}
+      {canSeeAdminConsoles && (
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+            <SlidersHorizontal className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>GUI Setup & Controls:</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigate('setup')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 rounded-lg whitespace-nowrap"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Master Setup & Options</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('team')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              <span>Sites, Processes & Roster</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('users')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Users (Add / Remove)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('email')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              <span>Email & Auto-Digest</span>
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Senior Manager Action Queue (On-Leave Handover, ETA Breaches, Escalations) */}
       {attentionQueue.length > 0 && (

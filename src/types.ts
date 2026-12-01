@@ -1,15 +1,8 @@
 export type TeamRole = 'Senior Manager IT' | 'DM' | 'AM' | 'TL' | 'Engineer';
 
-export type ShiftType = 'Morning' | 'Afternoon' | 'Night' | 'General';
+export type ShiftType = string;
 
-export type TaskCategory =
-  | 'Desktop / VDI'
-  | 'Network / ISP'
-  | 'Dialer / VoIP'
-  | 'AD / Access'
-  | 'Hardware / Assets'
-  | 'Security / Patching'
-  | 'Client Onboarding';
+export type TaskCategory = string;
 
 export type TaskStatus = 'Pending' | 'In Progress' | 'Completed' | 'Blocked';
 
@@ -23,7 +16,14 @@ export type ProjectPriority = 'Critical' | 'High' | 'Standard';
 
 export type AvailabilityStatus = 'Available' | 'On Leave';
 
-export type ProcessCriticality = 'Tier 1' | 'Tier 2' | 'Standard';
+export type ProcessCriticality = string;
+
+export interface OpsConfigOptions {
+  taskCategories: string[];
+  shifts: string[];
+  specializations: string[];
+  processTiers: string[];
+}
 
 export interface SiteProcess {
   id: string;
@@ -233,7 +233,8 @@ export type AuditEntityType =
   | 'Process'
   | 'TeamRoster'
   | 'UserAccess'
-  | 'Email';
+  | 'Email'
+  | 'Config';
 
 export interface AuditLogEntry {
   id: string;
@@ -264,6 +265,7 @@ export interface NetworkInfo {
 export interface OpsDatabase {
   version: number;
   organizationName: string;
+  configOptions: OpsConfigOptions;
   adminAuth: {
     passcodeHash: string | null;
     salt: string | null;
@@ -281,6 +283,7 @@ export interface OpsDatabase {
 
 export interface BootstrapPayload {
   organizationName: string;
+  configOptions: OpsConfigOptions;
   sites: Site[];
   team: TeamMember[];
   tasks: DailyTask[];

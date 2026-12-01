@@ -25,6 +25,7 @@ interface ProjectsViewProps {
     projectId: string,
     payload: { title: string; ownerId: string; dueDate: string }
   ) => Promise<void>;
+  onDeleteMilestone: (projectId: string, milestoneId: string) => Promise<void>;
   onAddProjectUpdate: (
     projectId: string,
     payload: { authorId: string; summary: string; healthSnapshot: ProjectHealth; date: string }
@@ -55,6 +56,7 @@ export function ProjectsView({
   onEditProject,
   onToggleMilestone,
   onAddMilestone,
+  onDeleteMilestone,
   onAddProjectUpdate,
   onDeleteProject,
   inspectedProject,
@@ -339,15 +341,17 @@ export function ProjectsView({
                   inspectedProject.milestones.map((ms) => {
                     const msOwner = memberMap.get(ms.ownerId);
                     return (
-                      <button
+                      <div
                         key={ms.id}
-                        type="button"
-                        onClick={() =>
-                          onToggleMilestone(inspectedProject.id, ms.id, !ms.completed)
-                        }
-                        className="w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+                        className="px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
                       >
-                        <span className="flex items-center gap-2.5 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onToggleMilestone(inspectedProject.id, ms.id, !ms.completed)
+                          }
+                          className="flex-1 text-left flex items-center gap-2.5 min-w-0"
+                        >
                           {ms.completed ? (
                             <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                           ) : (
@@ -362,11 +366,24 @@ export function ProjectsView({
                           >
                             {ms.title}
                           </span>
-                        </span>
-                        <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums whitespace-nowrap shrink-0">
-                          {msOwner?.name.split(' ')[0] || ''} · {ms.dueDate}
-                        </span>
-                      </button>
+                        </button>
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums whitespace-nowrap">
+                            {msOwner?.name.split(' ')[0] || ''} · {ms.dueDate}
+                          </span>
+                          {canEditProjects && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteMilestone(inspectedProject.id, ms.id)}
+                              className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded"
+                              aria-label={`Remove milestone ${ms.title}`}
+                              title="Remove milestone"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     );
                   })
                 )}
